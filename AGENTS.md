@@ -54,12 +54,16 @@ Fait :
 6. ~~Liste de courses~~ : ajout manuel fait (onglet Courses) ; le coach conserve désormais toutes les lignes. (Le coach peut écrire des chaînes simples ou `{text, done}` : les deux sont acceptés.)
 7. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
 
+## Fait le 2026-12-15 (soir, à valider sur le téléphone)
+
+- Accueil : après une séance du plan faite aujourd'hui, la tuile « Séance » devient « Séance faite » (le coach prépare la suite à 21 h).
+- Rappel du soir : notification locale quotidienne à 21 h 20 (Profil, Application, Android seulement), plugin `@capacitor/local-notifications`.
+- Code-barres : bouton « Scan » du Journal. Plugin `@capacitor-mlkit/barcode-scanning` (module Google, installé au premier scan), recherche Open Food Facts (seul le numéro est envoyé), quantité en grammes, ajout au journal avec `est` déjà rempli (le coach n'analyse que les entrées sans `est`). Saisie manuelle du numéro possible, y compris dans un navigateur.
+
 ## Idées (non décidées)
 
 - BPM en direct pendant la séance via une app Wear OS dédiée (gros chantier, gain faible face à la synchro après coup).
-- Notification quand le coach a fini (notifications locales Capacitor).
 - Bouton « analyser maintenant » (nécessite une clé API et un petit proxy pour ne pas stocker la clé sur le téléphone).
-- Code-barres pour les aliments emballés.
 - Rappel de la pesée du matin et de la semaine type.
 - Widget Android avec le plan du jour.
 - Graphiques d'apport (kcal/protéines par jour) à côté de la courbe de poids.

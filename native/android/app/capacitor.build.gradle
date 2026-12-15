@@ -8,6 +8,8 @@ android {
 }
 
 dependencies {
+    implementation project(':capacitor-mlkit-barcode-scanning')
+    implementation project(':capacitor-local-notifications')
     implementation project(':capgo-capacitor-health')
 
 }

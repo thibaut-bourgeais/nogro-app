@@ -297,6 +297,7 @@ function lastPerf(name) {
 
 function go(v, arg = null) {
   wkSheet = null;
+  barSheet = null;
   bodySheet = false;
   view = v;
   viewArg = arg;
@@ -1202,6 +1203,13 @@ function viewHome() {
       <div class="muted">${state.active.exercises.filter(exDone).length} / ${state.active.exercises.length} exercices</div>
       <button class="primary block" data-action="go" data-view="workout">Reprendre</button>
     </div>`;
+  } else if (plan && state.history.some((h) => h.name === plan.name && localDay(h.startedAt) === today)) {
+    work = `<div class="card act-tile">
+      <div class="eyebrow">Séance faite ✓</div>
+      <h2>${esc(plan.name)}</h2>
+      <div class="muted">${autoCoach() ? "Le coach prépare la suite ce soir vers 21 h." : "Envoie ton compte rendu au coach pour la suite."}</div>
+      <button class="ghost block" data-action="start-plan">Refaire quand même</button>
+    </div>`;
   } else if (plan) {
     work = `<div class="card hero act-tile">
       <div class="eyebrow">Séance</div>
@@ -1616,7 +1624,8 @@ function viewFood() {
     <div class="eyebrow">Repas et idées</div>
     <h1 class="lead" style="margin-bottom:10px">Cuisine</h1>
     <div class="tabs3">${tabs.map(([k, l, n]) => `<button class="${foodTab === k ? "on" : ""}" data-action="food-tab" data-tab="${k}">${l}${n ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</div>
-    ${foodTab === "ideas" ? viewIdeas() : foodTab === "shop" ? viewShop() : viewMealLog()}`;
+    ${foodTab === "ideas" ? viewIdeas() : foodTab === "shop" ? viewShop() : viewMealLog()}
+    ${barSheetHtml()}`;
 }
 
 function viewFoodPrompt() {
@@ -1825,6 +1834,95 @@ function logRow(e) {
     </div>`;
 }
 
+// ---------- Barcode (packaged food): Open Food Facts lookup, result added to the journal with its estimate ----------
+let barSheet = null; // null | { status: "input" | "loading" | "found" | "missing" | "error", code, product }
+const barPlugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.BarcodeScanner : null);
+
+async function barLookup(code) {
+  barSheet = { status: "loading", code };
+  render();
+  try {
+    const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,serving_quantity,serving_size,nutriments`;
+    const r = await fetch(url);
+    const j = await r.json();
+    const n = j.product?.nutriments || {};
+    const per = (k) => (typeof n[k] === "number" ? n[k] : Number(n[k]));
+    const kcal = per("energy-kcal_100g");
+    if (j.status !== 1 || !Number.isFinite(kcal)) {
+      barSheet = { status: "missing", code };
+    } else {
+      const sq = Number(j.product.serving_quantity);
+      barSheet = {
+        status: "found",
+        code,
+        product: {
+          name: [j.product.product_name, j.product.brands?.split(",")[0]].filter(Boolean).join(" · ") || "Produit",
+          per100: { kcal, protein: per("proteins_100g") || 0, carbs: per("carbohydrates_100g") || 0, fat: per("fat_100g") || 0 },
+          grams: Number.isFinite(sq) && sq > 0 ? Math.round(sq) : 100,
+          servingLabel: j.product.serving_size || "",
+        },
+      };
+    }
+  } catch {
+    barSheet = { status: "error", code };
+  }
+  render();
+}
+
+async function barScan() {
+  const bs = barPlugin();
+  if (!bs) return;
+  try {
+    const avail = await bs.isGoogleBarcodeScannerModuleAvailable();
+    if (!avail.available) await bs.installGoogleBarcodeScannerModule();
+    const res = await bs.scan({ formats: ["EAN_13", "EAN_8", "UPC_A", "UPC_E"] });
+    const code = res.barcodes?.[0]?.rawValue;
+    if (code) barLookup(code);
+  } catch (e) {
+    // Cancelled scans reject too: only report real failures.
+    if (!/cancel/i.test(String(e?.message || e))) {
+      barSheet = { status: "error", code: "" };
+      render();
+    }
+  }
+}
+
+function barSheetHtml() {
+  if (!barSheet) return "";
+  const b = barSheet;
+  const close = `<button class="sheet-bg" data-action="barcode-close" aria-label="Fermer"></button>`;
+  const head = `<div class="grab"></div>`;
+  let body;
+  if (b.status === "loading") body = `<h2>Recherche…</h2><p class="muted">Code ${esc(b.code)}</p>`;
+  else if (b.status === "found") {
+    const p = b.product;
+    body = `<h2>${esc(p.name)}</h2>
+      <p class="muted">Pour 100 g : ${Math.round(p.per100.kcal)} kcal · ${Math.round(p.per100.protein)} g prot. · ${Math.round(p.per100.carbs)} g gluc. · ${Math.round(p.per100.fat)} g lip.${p.servingLabel ? ` · portion indiquée : ${esc(p.servingLabel)}` : ""}</p>
+      <form data-form="barcode-add">
+        <label>Quantité mangée (g)</label>
+        <input id="bar-grams" name="grams" inputmode="decimal" value="${p.grams}" required>
+        <p id="bar-preview" class="note">${barPreview(p, p.grams)}</p>
+        <button type="submit" class="primary block">Ajouter au journal</button>
+      </form>`;
+  } else {
+    body = `<h2>${b.status === "missing" ? "Produit introuvable" : b.status === "error" ? "Recherche impossible" : "Code-barres"}</h2>
+      ${b.status === "missing" ? `<p class="muted">Ce produit n'est pas dans Open Food Facts, ou sans valeurs nutritionnelles. Décris-le à la place.</p>` : b.status === "error" ? `<p class="muted">Pas de connexion, ou le scan a échoué. Tu peux saisir le numéro à la main.</p>` : ""}
+      ${barPlugin() ? `<button class="primary block" data-action="barcode-scan">Scanner un code-barres</button>` : ""}
+      <form data-form="barcode-lookup">
+        <label>Numéro du code-barres</label>
+        <input name="code" inputmode="numeric" placeholder="3017620422003" required>
+        <button type="submit" class="block">Chercher</button>
+      </form>
+      ${b.status === "missing" ? `<button class="block" data-action="barcode-text">Décrire le produit</button>` : ""}`;
+  }
+  return `${close}<div class="sheet-panel">${head}${body}</div>`;
+}
+
+const barPreview = (p, g) => {
+  const f = (Number(String(g).replace(",", ".")) || 0) / 100;
+  return `≈ ${Math.round(p.per100.kcal * f)} kcal · ${Math.round(p.per100.protein * f)} g de protéines`;
+};
+
 let mealTextOpen = false;
 
 function viewMealLog() {
@@ -1855,7 +1953,8 @@ function viewMealLog() {
       <input id="meal-cam" type="file" accept="image/*" capture="environment" hidden data-action="meal-photo">
       <div class="row" style="margin-top:8px">
         <label class="btn" for="meal-photo" style="flex:1">🖼 Galerie</label>
-        <button style="flex:1" data-action="meal-text-toggle">✍ Décrire un repas</button>
+        <button style="flex:1" data-action="meal-text-toggle">✍ Décrire</button>
+        <button style="flex:1" data-action="barcode-open">▮▯ Scan</button>
       </div>
       <input id="meal-photo" type="file" accept="image/*" hidden data-action="meal-photo">
       ${
@@ -2620,7 +2719,13 @@ function viewSettings() {
           : `<p class="note">Configure d'abord la synchro GitHub (section « Synchro et santé ») : sans elle, rien n'arrive au coach.</p>`
       }
     `;
+  const np = notifyPlugin();
   const app = `
+      ${
+        np
+          ? `<label>Rappel du soir</label><p class="muted">Une notification chaque soir à 21 h 20, une fois le coach passé.</p><button class="${notifyOn() ? "" : "primary "}block" data-action="${notifyOn() ? "notify-off" : "notify-on"}">${notifyOn() ? "Désactiver le rappel" : "Activer le rappel du soir"}</button>`
+          : ""
+      }
       <label>Bips (fin de repos, chrono)</label>
       <select ${F} name="sound">
         <option value="on" ${p.sound !== "off" ? "selected" : ""}>Activés</option>
@@ -2672,7 +2777,7 @@ function viewSettings() {
     ${profSec("coach", "Coach", `Coach automatique : ${autoCoach() ? "activé" : "désactivé"} · IA · mémoire`, coach)}
     ${profSec("sync", "Synchro et santé", syncSub, `<h2>Synchro GitHub</h2>${syncHtml}${hp ? `<h2 style="margin-top:18px">Santé (Health Connect)</h2>${healthHtml}` : ""}`)}
     ${profSec("backup", "Sauvegarde", "Exporter ou importer un fichier", backupHtml)}
-    ${profSec("app", "Application", "Bips de repos", app)}`;
+    ${profSec("app", "Application", notifyPlugin() ? "Bips de repos, rappel du soir" : "Bips de repos", app)}`;
 }
 
 function render() {
@@ -2778,6 +2883,28 @@ document.addEventListener("click", async (ev) => {
       if (left > 0) scheduleCountdown(left);
       return tickBar();
     }
+    case "notify-on":
+      return notifySchedule().then((ok) => {
+        if (ok) localStorage.setItem(NOTIFY_KEY, "1");
+        else alert("Notification refusée : autorise-les dans les réglages Android de Nogro.");
+        render();
+      });
+    case "notify-off":
+      localStorage.removeItem(NOTIFY_KEY);
+      notifyPlugin()?.cancel({ notifications: [{ id: 21 }] });
+      return render();
+    case "barcode-open":
+      barSheet = { status: "input", code: "" };
+      return render();
+    case "barcode-close":
+      barSheet = null;
+      return render();
+    case "barcode-scan":
+      return barScan();
+    case "barcode-text":
+      barSheet = null;
+      mealTextOpen = true;
+      return render();
     case "food-tab":
       foodTab = t.dataset.tab;
       render();
@@ -3042,6 +3169,41 @@ document.addEventListener("submit", (ev) => {
       state.coachMemory = f.coachMemory.value.split("\n").map((m) => m.trim()).filter(Boolean);
       save();
       return go("home");
+    case "barcode-lookup": {
+      const code = f.code.value.replace(/\D/g, "");
+      if (code.length < 6) return;
+      return barLookup(code);
+    }
+    case "barcode-add": {
+      const p = barSheet?.product;
+      if (!p) return;
+      const g = Number(String(f.grams.value).replace(",", "."));
+      if (!(g > 0)) return;
+      const k = g / 100;
+      const now = new Date();
+      state.mealLog.push({
+        id: `f${now.getTime().toString(36)}`,
+        date: localDay(now),
+        time: now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+        createdAt: now.toISOString(),
+        note: `${p.name} ${g} g`,
+        photo: "",
+        uploaded: true,
+        // Already estimated from the label: the coach only analyses entries without est.
+        est: {
+          name: p.name.split(" · ")[0],
+          kcal: Math.round(p.per100.kcal * k),
+          protein: Math.round(p.per100.protein * k),
+          carbs: Math.round(p.per100.carbs * k),
+          fat: Math.round(p.per100.fat * k),
+          comment: `Code-barres ${barSheet.code}, ${g} g (Open Food Facts)`,
+        },
+      });
+      barSheet = null;
+      save();
+      render();
+      return scheduleSync(0);
+    }
     case "shop-add": {
       const v = f.item.value.trim();
       if (!v) return;
@@ -3133,3 +3295,36 @@ document.addEventListener(
   },
   true
 );
+
+// Barcode sheet: update the estimate while the quantity is typed.
+document.addEventListener("input", (ev) => {
+  if (ev.target?.id === "bar-grams" && barSheet?.product) {
+    const el = $("#bar-preview");
+    if (el) el.textContent = barPreview(barSheet.product, ev.target.value);
+  }
+});
+
+// ---------- Evening reminder (Android shell only): a daily local notification after the coach's 21:00 run ----------
+const NOTIFY_KEY = "nogro.notify";
+const notifyPlugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.LocalNotifications : null);
+const notifyOn = () => localStorage.getItem(NOTIFY_KEY) === "1";
+
+async function notifySchedule() {
+  const ln = notifyPlugin();
+  if (!ln) return false;
+  const perm = await ln.requestPermissions();
+  if (perm.display !== "granted") return false;
+  await ln.cancel({ notifications: [{ id: 21 }] });
+  await ln.schedule({
+    notifications: [
+      {
+        id: 21,
+        title: "Nogro",
+        body: "Le coach a fait son bilan : repas analysés, plan à jour.",
+        schedule: { on: { hour: 21, minute: 20 }, allowWhileIdle: true },
+      },
+    ],
+  });
+  return true;
+}
+if (notifyOn() && notifyPlugin()) notifySchedule().catch(() => {});
