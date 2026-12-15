@@ -37,7 +37,7 @@ Fait :
 
 ## À faire (par priorité)
 
-1. **Valider la boucle du soir avec de vraies photos** : précision des estimations, ton des commentaires, conflits d'écriture entre l'app et le coach (règle `updatedAt`). Ajuster le prompt de la tâche.
+1. ~~Valider la boucle du soir avec de vraies photos~~ : **validé le 2026-12-15** (repas envoyé vers 20 h, estimé à 21 h). À surveiller : précision des estimations, ton des commentaires, conflits d'écriture entre l'app et le coach.
 2. **Enveloppe Android avec Capacitor** : garder `app.js`, ajouter un plugin Health Connect.
    - **Règle absolue : la PWA reste compatible navigateur** tant que l'enveloppe Android n'est pas validée sur téléphone, et même après : tout appel natif passe par une couche qui retombe proprement (sans erreur) dans un navigateur ordinaire. Les fichiers de la racine restent la source unique ; le projet Capacitor vit dans `native/` et en copie les fichiers (aucune duplication à maintenir).
    - Étape 1 (faite le 2026-12-15) : enveloppe seule, identique à la PWA, APK debug compilé en ligne de commande et installé sur le téléphone (`app.nogro.coach`). Aucun changement fonctionnel. **Jalon 1 validé le 2026-12-15** : l'app tourne sur le téléphone, la caméra fonctionne, les marges de sécurité sont corrigées. La PWA navigateur reste la référence et reste fonctionnelle.
@@ -47,9 +47,11 @@ Fait :
    - À vérifier techniquement : accès au plugin depuis `app.js` sans bundler (`Capacitor.Plugins.Health`) ; dans un navigateur, `window.Capacitor` est absent, donc tout reste masqué et sans erreur.
    - Étape 3 (codée le 2026-12-15, à valider sur le téléphone) : import automatique du poids et de la masse grasse (une mesure par jour, id `hcAAAA-MM-JJ`, une saisie manuelle du même jour prime, une mesure supprimée ne revient pas) ; résumé de BPM par séance (`hr` : moyenne, max, minutes par tranche de bpm, sur la fenêtre de la séance Nogro, ignoré sous 60 mesures, nouvelles tentatives pendant 3 jours puis `hrFinal`) ajouté au rapport de séance ; import activable par appareil (Profil, carte Santé), lecture seule. Le coach du soir lit `hr` dans `history`. Constat : le plugin renvoie les séances les plus anciennes en premier sur Android (suivre `anchor`) ; la montre n'enregistre des BPM denses qu'en mode exercice ; l'utilisateur oublie parfois d'arrêter ou de porter la montre, donc on se fie aux horaires Nogro.
    - Outils sur le PC de dev : Node.js LTS, JDK 21, SDK Android en ligne de commande (pas d'IDE) ; distribution par APK perso suffit. Procédure dans `native/README.md`. L'app native a son propre stockage : il faut y reconfigurer la synchro GitHub.
-3. **Corriger une estimation** depuis l'app (kcal/protéines, type de repas) et retour au coach ; suppression de la photo aussi dans le dépôt.
-4. **Afficher le commentaire du coach sur l'Accueil** (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
-5. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
+3. ~~Corriger une estimation depuis l'app~~ : abandonné (le coach estime mieux que l'utilisateur, la correction n'est pas utile).
+4. **Prochaine étape : afficher le commentaire du coach sur l'Accueil** (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
+5. **Fiabiliser la fusion** : donner à chaque section (plan, repas, courses, profil) sa propre date de mise à jour. Aujourd'hui un seul `updatedAt` global : un appareil qui modifie une donnée après le passage du coach peut écraser ses repas et sa liste de courses.
+6. **Liste de courses** : ajout manuel d'articles, et conserver les lignes non cochées quand le coach en génère une nouvelle. (Le coach peut écrire des chaînes simples ou `{text, done}` : les deux sont acceptés.)
+7. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
 
 ## Idées (non décidées)
 
