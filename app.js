@@ -807,6 +807,7 @@ function sessionBlock(h) {
     f.notes && `notes : ${f.notes}`,
   ].filter(Boolean);
   if (fb.length) lines.push(`- Ressenti : ${fb.join(" ; ")}`);
+  if (h.hr) lines.push(`- ${fmtHr(h.hr)}`);
   return lines.join("\n");
 }
 
@@ -2093,7 +2094,7 @@ function viewSession(id) {
   const f = h.feedback || {};
   return `
     <h1>${esc(h.name)}</h1>
-    <p class="muted">${fmtDate(h.startedAt)} · ${h.durationMin} min</p>
+    <p class="muted">${fmtDate(h.startedAt)} · ${h.durationMin} min${h.hr ? ` · FC moy ${h.hr.avg}, max ${h.hr.max}` : ""}</p>
     ${h.exercises
       .map((e) => `<div class="card"><h2>${esc(e.name)}</h2>${e.sets.map((s, i) => `<p>${i + 1}. ${fmtSet(s, e.timed)}</p>`).join("")}${e.comment ? `<p class="note">${esc(e.comment)}</p>` : ""}</div>`)
       .join("")}
@@ -2109,6 +2110,133 @@ function viewSession(id) {
 
 // Health Connect (Android shell only). In a browser window.Capacitor is absent, so this is null and the UI stays hidden.
 const healthPlugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Health : null);
+
+// ---------- Health Connect import: weigh-ins and heart-rate bands per session ----------
+// Opt-in per device (flag kept outside the synced state). Everything here is a no-op in a browser.
+
+const HEALTH_KEY = "nogro.health";
+const HR_MIN_SAMPLES = 60; // fewer points than this and the summary would be noise: show nothing
+const HR_BANDS = [["< 100", 0, 100], ["100-119", 100, 120], ["120-139", 120, 140], ["140-159", 140, 160], ["160+", 160, 999]];
+
+function healthOn() {
+  try {
+    return Boolean(healthPlugin() && JSON.parse(localStorage.getItem(HEALTH_KEY) || "{}").on);
+  } catch {
+    return false;
+  }
+}
+
+// Average, max and minutes per bpm band. Each sample counts until the next one, capped at 30 s.
+function hrSummary(samples) {
+  const s = samples.map((q) => ({ t: new Date(q.startDate).getTime(), v: q.value })).sort((a, b) => a.t - b.t);
+  if (s.length < HR_MIN_SAMPLES) return null;
+  const sec = HR_BANDS.map(() => 0);
+  let total = 0;
+  s.forEach((p, i) => {
+    const dt = Math.min(i + 1 < s.length ? (s[i + 1].t - p.t) / 1000 : 5, 30);
+    const b = HR_BANDS.findIndex(([, lo, hi]) => p.v >= lo && p.v < hi);
+    if (b >= 0) {
+      sec[b] += dt;
+      total += dt;
+    }
+  });
+  if (total < 300) return null;
+  const v = s.map((p) => p.v);
+  return {
+    n: s.length,
+    avg: Math.round(v.reduce((a, b) => a + b, 0) / v.length),
+    max: Math.max(...v),
+    bandsMin: Object.fromEntries(HR_BANDS.map(([name], i) => [name, Math.round(sec[i] / 60)])),
+  };
+}
+
+const fmtHr = (hr) => `FC montre : moy ${hr.avg}, max ${hr.max} bpm ; minutes par tranche de bpm : ${Object.entries(hr.bandsMin).map(([k, m]) => `${k} : ${m}`).join(", ")}`;
+
+async function healthImportBody() {
+  const H = healthPlugin();
+  const end = new Date();
+  const range = { startDate: new Date(end.getTime() - 60 * 86400000).toISOString(), endDate: end.toISOString() };
+  const [w, f] = await Promise.all([
+    H.readSamples({ dataType: "weight", ...range, limit: 300 }),
+    H.readSamples({ dataType: "bodyFat", ...range, limit: 300 }),
+  ]);
+  // One weigh-in per local day: the first of the day.
+  const firstPerDay = (samples) => {
+    const m = new Map();
+    for (const x of samples) {
+      const d = localDay(new Date(x.startDate));
+      if (!m.has(d) || x.startDate < m.get(d).startDate) m.set(d, x);
+    }
+    return m;
+  };
+  const fat = firstPerDay(f.samples);
+  let changed = false;
+  for (const [d, x] of firstPerDay(w.samples)) {
+    const id = `hc${d}`;
+    // A manual entry for the same day wins; a deleted import is not brought back.
+    if (state.deleted.includes(id) || state.measurements.some((m) => m.date === d)) continue;
+    state.measurements.push({
+      id,
+      date: d,
+      weightKg: Math.round(x.value * 10) / 10,
+      fatPct: fat.has(d) ? Math.round(fat.get(d).value * 10) / 10 : "",
+      muscleKg: "",
+      bmrKcal: "",
+      note: "Samsung Health",
+    });
+    changed = true;
+  }
+  if (changed) state.measurements.sort((a, b) => a.date.localeCompare(b.date));
+  return changed;
+}
+
+// Heart-rate summary for recent sessions, over the Nogro session window (the watch may run longer or not at all).
+async function healthFillSessions() {
+  const H = healthPlugin();
+  let changed = false;
+  const now = Date.now();
+  for (const h of state.history.slice(-8)) {
+    if (h.hr || h.hrFinal) continue;
+    const t0 = new Date(h.startedAt);
+    const t1 = new Date(t0.getTime() + (Number(h.durationMin) || 60) * 60000);
+    if (t1.getTime() > now) continue;
+    const r = await H.readSamples({ dataType: "heartRate", startDate: t0.toISOString(), endDate: t1.toISOString(), limit: 20000 });
+    const sum = hrSummary(r.samples);
+    if (sum) h.hr = sum;
+    // Watch data can arrive late: retry for 3 days, then stop asking.
+    else if (now - t1.getTime() > 3 * 86400000) h.hrFinal = true;
+    else continue;
+    changed = true;
+  }
+  return changed;
+}
+
+let healthBusy = false;
+async function healthRefresh() {
+  if (healthBusy || !healthOn()) return;
+  healthBusy = true;
+  try {
+    const a = await healthImportBody();
+    const b = await healthFillSessions();
+    if (a || b) {
+      save();
+      if (view !== "workout" && view !== "finish") render();
+    }
+  } catch {
+    /* Health Connect unavailable or access revoked: stay silent */
+  } finally {
+    healthBusy = false;
+  }
+}
+
+async function healthEnable() {
+  const H = healthPlugin();
+  const st = await H.requestAuthorization({ read: ["weight", "bodyFat", "heartRate"], write: [] });
+  if (!st.readAuthorized?.includes("weight")) return alert("Autorisation Santé refusée : l'import reste désactivé.");
+  localStorage.setItem(HEALTH_KEY, JSON.stringify({ on: true }));
+  render();
+  healthRefresh();
+}
 
 async function healthTest(out) {
   const H = healthPlugin();
@@ -2205,8 +2333,13 @@ function viewSettings() {
       healthPlugin()
         ? `<div class="card">
             <h2>Santé (Health Connect)</h2>
-            <p class="muted">Test de lecture du poids, de la graisse, des BPM et des séances venant de Samsung Health. Rien n'est enregistré.</p>
-            <button class="block" data-action="health-test">Tester Health Connect</button>
+            <p class="muted">Importe automatiquement ton poids et ta masse grasse (Samsung Health), et résume pour le coach tes BPM pendant chaque séance (moyenne, maximum, temps par tranche). Lecture seule.</p>
+            ${
+              healthOn()
+                ? `<p class="note">Import automatique activé.</p><button class="block" data-action="health-off">Désactiver l'import</button>`
+                : `<button class="primary block" data-action="health-on">Activer l'import automatique</button>`
+            }
+            <button class="block" data-action="health-test">Tester la lecture (détails)</button>
             <pre id="health-out" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>
           </div>`
         : ""
@@ -2394,6 +2527,11 @@ document.addEventListener("click", async (ev) => {
       save();
       return render();
     }
+    case "health-on":
+      return healthEnable();
+    case "health-off":
+      localStorage.removeItem(HEALTH_KEY);
+      return render();
     case "health-test":
       return healthTest($("#health-out"));
     case "rpe-help":
@@ -2602,3 +2740,5 @@ if ("serviceWorker" in navigator && !isNative) {
 
 render();
 runSync();
+healthRefresh();
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && healthRefresh());
