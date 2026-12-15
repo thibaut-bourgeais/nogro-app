@@ -1679,7 +1679,7 @@ function logRow(e) {
         : "Synchro GitHub requise pour l'envoi";
   return `
     <div class="logrow">
-      <div class="thumb">${thumb ? `<img src="${thumb}" alt="">` : "🍽"}</div>
+      <div class="thumb">${thumb ? `<img src="${thumb}" alt="">` : e.photo ? "🍽" : "✍"}</div>
       <div class="grow">
         <strong>${esc(est?.name || e.note || "Repas")}</strong> <span class="muted">${esc(e.time)}</span>
         <div class="muted">${esc(facts)}</div>
@@ -1708,8 +1708,17 @@ function viewMealLog() {
     <div class="card hero">
       <h2>Journal des repas</h2>
       <p class="muted">Photographie ce que tu manges. Le coach estime les macros chaque soir vers 21 h.</p>
-      <label class="btn primary block" for="meal-photo">📷 Photographier un repas</label>
+      <label class="btn primary block" for="meal-cam">📷 Prendre une photo</label>
+      <input id="meal-cam" type="file" accept="image/*" capture="environment" hidden data-action="meal-photo">
+      <label class="btn block" for="meal-photo">🖼 Choisir dans la galerie</label>
       <input id="meal-photo" type="file" accept="image/*" hidden data-action="meal-photo">
+      <details class="mealtext">
+        <summary>✍ Décrire un repas sans photo</summary>
+        <form data-form="meal-text">
+          <textarea name="text" style="min-height:72px" placeholder="Ex. 200 g de pâtes, steak haché, un peu de fromage râpé, un coca zéro" required></textarea>
+          <button type="submit" class="block">Envoyer au coach</button>
+        </form>
+      </details>
       ${days.map(dayBlock).join("")}
     </div>`;
 }
@@ -2464,6 +2473,23 @@ document.addEventListener("submit", (ev) => {
       state.coachMemory = f.coachMemory.value.split("\n").map((m) => m.trim()).filter(Boolean);
       save();
       return go("home");
+    case "meal-text": {
+      const text = f.text.value.trim();
+      if (!text) return;
+      const now = new Date();
+      state.mealLog.push({
+        id: `f${now.getTime().toString(36)}`,
+        date: localDay(now),
+        time: now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+        createdAt: now.toISOString(),
+        note: text,
+        photo: "", // text-only entry: nothing to upload, the coach estimates from the description
+        uploaded: true,
+      });
+      save();
+      render();
+      return scheduleSync(0);
+    }
     case "food-prefs":
       state.food = Object.fromEntries(Object.keys(defaultState().food).map((k) => [k, f[k].value.trim()]));
       save();
