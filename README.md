@@ -44,6 +44,7 @@ The nightly run (about 21:00) reads the JSON and the photos, then writes back to
 - on every `mealLog` entry without `est`: `"est": { "name": "Poulet riz", "kcal": 720, "protein": 52, "carbs": 85, "fat": 14, "comment": "optional" }` (estimates, numbers only);
 - `dayNotes["YYYY-MM-DD"]`: a short comment on that day's nutrition;
 - `meals` and `shopping`: new meal suggestions (same shape as the meal-idea import; keep `fav: true` entries);
+  `shopping` is a list of strings or of `{text, done}` objects (the app accepts both);
 - `plan` / `coachMemory` as before, after reviewing the day's session;
 - always bump `updatedAt` (epoch ms), otherwise the app keeps its local copy of profile, plan and meals.
 

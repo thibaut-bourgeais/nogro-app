@@ -41,9 +41,15 @@ let wakeLock = null;
 
 // ---------- storage ----------
 
+// The coach may write shopping lines as plain strings; the app stores { text, done }.
+const shopItems = (list) =>
+  (Array.isArray(list) ? list : [])
+    .map((x) => (typeof x === "string" ? { text: x, done: false } : { text: String(x?.text ?? ""), done: Boolean(x?.done) }))
+    .filter((x) => x.text.trim());
+
 function normalize(s) {
   const d = defaultState();
-  return { ...d, ...s, profile: { ...d.profile, ...s.profile }, food: { ...d.food, ...s.food }, foodProfile: { ...d.foodProfile, ...s.foodProfile } };
+  return { ...d, ...s, shopping: shopItems(s.shopping), profile: { ...d.profile, ...s.profile }, food: { ...d.food, ...s.food }, foodProfile: { ...d.foodProfile, ...s.foodProfile } };
 }
 
 function load() {
@@ -642,7 +648,7 @@ function mergeRemote(remote) {
     state.plan = remote.plan;
     state.food = remote.food;
     state.meals = remote.meals;
-    state.shopping = remote.shopping;
+    state.shopping = shopItems(remote.shopping);
     state.foodProfile = remote.foodProfile;
   }
   save();
