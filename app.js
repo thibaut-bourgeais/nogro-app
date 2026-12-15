@@ -1592,33 +1592,15 @@ function mealCard(m) {
     </details>`;
 }
 
+let foodTab = "journal";
 function viewFood() {
-  const groups = MEAL_TYPES.map(([type, label]) => {
-    const list = state.meals.filter((m) => m.type === type || (type === "repas" && !MEAL_TYPES.some(([t]) => t === m.type)));
-    return list.length ? `<div class="eyebrow" style="margin:18px 0 8px">${label}</div>${list.map(mealCard).join("")}` : "";
-  }).join("");
-  const shop = state.shopping;
+  const left = state.shopping.filter((x) => !x.done).length;
+  const tabs = [["journal", "Journal", 0], ["ideas", "Idées", 0], ["shop", "Courses", left]];
   return `
     <div class="eyebrow">Repas et idées</div>
-    <h1 class="lead">Cuisine</h1>
-    ${viewMealLog()}
-    ${
-      state.foodProfile.done
-        ? `<button class="small" data-action="quiz-start" style="margin-bottom:10px">Refaire le questionnaire</button>`
-        : `<div class="card"><h2>Questionnaire de départ</h2><p class="muted">${QUIZ.length} questions courtes pour que le coach connaisse tes habitudes, tes goûts et tes contraintes.</p><button class="primary block" data-action="quiz-start">Commencer</button></div>`
-    }
-    ${autoCoach() ? `<p class="note">Le coach du soir renouvelle les idées de repas tout seul.</p>` : `<button class="primary block" style="margin:0 0 6px" data-action="go" data-view="foodPrompt">Demander de nouvelles idées</button>`}
-    ${groups || `<div class="card"><p class="muted">Aucune idée pour l'instant. Renseigne tes goûts et demande des idées au coach.</p></div>`}
-    ${
-      shop.length
-        ? `<div class="card">
-            <div class="spread"><h2>Liste de courses</h2><button class="small" data-action="shop-clear">Retirer les cochés</button></div>
-            ${shop
-              .map((x, i) => `<button class="shop ${x.done ? "done" : ""}" data-action="shop-toggle" data-i="${i}"><span class="box">${x.done ? "✓" : ""}</span>${esc(x.text)}</button>`)
-              .join("")}
-          </div>`
-        : ""
-    }`;
+    <h1 class="lead" style="margin-bottom:10px">Cuisine</h1>
+    <div class="tabs3">${tabs.map(([k, l, n]) => `<button class="${foodTab === k ? "on" : ""}" data-action="food-tab" data-tab="${k}">${l}${n ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</div>
+    ${foodTab === "ideas" ? viewIdeas() : foodTab === "shop" ? viewShop() : viewMealLog()}`;
 }
 
 function viewFoodPrompt() {
@@ -1827,37 +1809,102 @@ function logRow(e) {
     </div>`;
 }
 
+let mealTextOpen = false;
+
 function viewMealLog() {
   const today = localDay(new Date());
-  const days = [...new Set([today, ...state.mealLog.map((e) => e.date)])].sort().reverse().slice(0, 3);
+  const totalsOf = (list) => {
+    const done = list.filter((e) => e.est);
+    return done.length ? `${sumLog(done, "kcal")} kcal · ${sumLog(done, "protein")} g prot.` : "";
+  };
+  const todayList = state.mealLog.filter((e) => e.date === today);
+  const earlier = [...new Set(state.mealLog.map((e) => e.date))].filter((d) => d !== today).sort().reverse().slice(0, 6);
   const dayBlock = (d) => {
     const list = state.mealLog.filter((e) => e.date === d);
-    const done = list.filter((e) => e.est);
-    const totals = done.length
-      ? `<p class="muted">${sumLog(done, "kcal")} kcal · ${sumLog(done, "protein")} g prot. · ${sumLog(done, "carbs")} g gluc. · ${sumLog(done, "fat")} g lip.${done.length < list.length ? ` (${list.length - done.length} en attente)` : ""}</p>`
-      : "";
-    const label = d === today ? "Aujourd'hui" : fmtDate(d);
-    return `<div class="eyebrow" style="margin:14px 0 6px">${label}</div>${totals}
+    const pend = list.filter((e) => !e.est).length;
+    return `<details class="card day">
+      <summary><span class="grow">${d === addDays(today, -1) ? "Hier" : fmtDate(d)}</span><span class="muted">${totalsOf(list) || "en attente"}${pend && totalsOf(list) ? ` (${pend} en attente)` : ""}</span></summary>
       ${state.dayNotes[d] ? `<p class="note">${esc(state.dayNotes[d])}</p>` : ""}
-      ${list.length ? list.map(logRow).join("") : `<p class="muted">Rien pour l'instant.</p>`}`;
+      ${list.map(logRow).join("")}
+    </details>`;
   };
   return `
+    ${
+      state.foodProfile.done
+        ? ""
+        : `<div class="card"><h2>Questionnaire de départ</h2><p class="muted">${QUIZ.length} questions courtes pour que le coach connaisse tes habitudes, tes goûts et tes contraintes.</p><button class="primary block" data-action="quiz-start">Commencer</button></div>`
+    }
     <div class="card hero">
-      <h2>Journal des repas</h2>
-      <p class="muted">Photographie ce que tu manges. Le coach estime les macros chaque soir vers 21 h.</p>
-      <label class="btn primary block" for="meal-cam">📷 Prendre une photo</label>
+      <label class="btn primary block" for="meal-cam" style="margin-top:0">📷 Prendre une photo</label>
       <input id="meal-cam" type="file" accept="image/*" capture="environment" hidden data-action="meal-photo">
-      <label class="btn block" for="meal-photo">🖼 Choisir dans la galerie</label>
+      <div class="row" style="margin-top:8px">
+        <label class="btn" for="meal-photo" style="flex:1">🖼 Galerie</label>
+        <button style="flex:1" data-action="meal-text-toggle">✍ Décrire un repas</button>
+      </div>
       <input id="meal-photo" type="file" accept="image/*" hidden data-action="meal-photo">
-      <details class="mealtext">
-        <summary>✍ Décrire un repas sans photo</summary>
-        <form data-form="meal-text">
+      ${
+        mealTextOpen
+          ? `<form data-form="meal-text" style="margin-top:8px">
           <textarea name="text" style="min-height:72px" placeholder="Ex. 200 g de pâtes, steak haché, un peu de fromage râpé, un coca zéro" required></textarea>
           <button type="submit" class="block">Envoyer au coach</button>
-        </form>
-      </details>
-      ${days.map(dayBlock).join("")}
+        </form>`
+          : ""
+      }
+      <p class="muted" style="margin:10px 0 0">Le coach estime les macros chaque soir vers 21 h.</p>
+    </div>
+    <div class="card">
+      <div class="spread"><div class="eyebrow">Aujourd'hui</div><span class="muted">${totalsOf(todayList)}</span></div>
+      ${state.dayNotes[today] ? `<p class="note">${esc(state.dayNotes[today])}</p>` : ""}
+      ${todayList.length ? todayList.map(logRow).join("") : `<p class="muted">Rien pour l'instant.</p>`}
+    </div>
+    ${earlier.map(dayBlock).join("")}`;
+}
+
+let ideaFilter = "all";
+function viewIdeas() {
+  const kinds = [["all", "Tout"], ["repas", "Repas"], ["collation", "Collations"], ["fav", "★ Favoris"]];
+  if (state.meals.some((m) => m.type === "petit-déj")) kinds.splice(1, 0, ["petit-déj", "Petits-déj"]);
+  const chips = `<div class="chips">${kinds.map(([k, l]) => `<button class="${ideaFilter === k ? "on" : ""}" data-action="idea-filter" data-f="${k}">${l}</button>`).join("")}</div>`;
+  const inType = (m, type) => m.type === type || (type === "repas" && !MEAL_TYPES.some(([t]) => t === m.type));
+  const list =
+    ideaFilter === "all"
+      ? MEAL_TYPES.map(([type, label]) => {
+          const l = state.meals.filter((m) => inType(m, type));
+          return l.length ? `<div class="eyebrow" style="margin:14px 0 8px">${label}</div>${l.map(mealCard).join("")}` : "";
+        }).join("")
+      : state.meals.filter((m) => (ideaFilter === "fav" ? m.fav : inType(m, ideaFilter))).map(mealCard).join("");
+  return `
+    ${chips}
+    ${list || `<div class="card"><p class="muted">${state.meals.length ? "Rien dans cette catégorie." : "Aucune idée pour l'instant. Renseigne tes goûts et demande des idées au coach."}</p></div>`}
+    ${autoCoach() ? `<p class="note" style="margin-top:14px">Le coach du soir renouvelle les idées de repas tout seul.</p>` : `<button class="primary block" data-action="go" data-view="foodPrompt">Demander de nouvelles idées</button>`}
+    <div class="row" style="margin-top:8px">
+      <button class="small" style="flex:1" data-action="go" data-view="foodPrompt">Mes goûts</button>
+      ${state.foodProfile.done ? `<button class="small" style="flex:1" data-action="quiz-start">Refaire le questionnaire</button>` : ""}
     </div>`;
+}
+
+function viewShop() {
+  const shop = state.shopping;
+  const done = shop.filter((x) => x.done).length;
+  return `
+    <div class="card">
+      <div class="spread">
+        <div><div class="big">${done} / ${shop.length}</div><div class="muted">articles cochés</div></div>
+        <button class="small" data-action="shop-clear" ${done ? "" : "disabled"}>Retirer les cochés</button>
+      </div>
+      <div class="bar"><span style="width:${shop.length ? Math.round((done / shop.length) * 100) : 0}%;background:var(--ok)"></span></div>
+    </div>
+    <form data-form="shop-add" class="row" style="margin-bottom:12px">
+      <input name="item" id="shop-item" placeholder="Ajouter un article…" autocomplete="off">
+      <button type="submit" class="primary" style="flex:0" aria-label="Ajouter">+</button>
+    </form>
+    ${
+      shop.length
+        ? `<div class="card" style="padding:2px 14px">${shop
+            .map((x, i) => `<button class="shop ${x.done ? "done" : ""}" data-action="shop-toggle" data-i="${i}"><span class="box">${x.done ? "✓" : ""}</span>${esc(x.text)}</button>`)
+            .join("")}</div>`
+        : `<p class="muted">La liste est vide : le coach la remplit chaque soir avec les idées de repas.</p>`
+    }`;
 }
 
 const NAV = [
@@ -2683,6 +2730,16 @@ document.addEventListener("click", async (ev) => {
       if (left > 0) scheduleCountdown(left);
       return tickBar();
     }
+    case "food-tab":
+      foodTab = t.dataset.tab;
+      render();
+      return window.scrollTo(0, 0);
+    case "idea-filter":
+      ideaFilter = t.dataset.f;
+      return render();
+    case "meal-text-toggle":
+      mealTextOpen = !mealTextOpen;
+      return render();
     case "coach-toggle":
       coachOpen = !coachOpen;
       return render();
@@ -2932,9 +2989,18 @@ document.addEventListener("submit", (ev) => {
       state.coachMemory = f.coachMemory.value.split("\n").map((m) => m.trim()).filter(Boolean);
       save();
       return go("home");
+    case "shop-add": {
+      const v = f.item.value.trim();
+      if (!v) return;
+      state.shopping.push({ text: v, done: false });
+      save();
+      render();
+      return $("#shop-item")?.focus();
+    }
     case "meal-text": {
       const text = f.text.value.trim();
       if (!text) return;
+      mealTextOpen = false;
       const now = new Date();
       state.mealLog.push({
         id: `f${now.getTime().toString(36)}`,

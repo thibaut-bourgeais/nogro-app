@@ -350,3 +350,17 @@ button.link.accent { color: var(--accent); font-weight: 700; min-height: 36px; }
 .mini .value { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .mini .unit { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 2px; }
 .mini .delta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Cuisine tabs */
+.tabs3 { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line); margin-bottom: 12px; }
+.tabs3 button { flex: 1; min-height: 44px; border: none; background: none; color: var(--muted); font-weight: 700; font-size: 15px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tabs3 button.on { background: var(--accent); color: var(--accent-ink); }
+.badge { min-width: 20px; height: 20px; border-radius: 10px; padding: 0 6px; background: rgba(255, 255, 255, 0.14); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.tabs3 button.on .badge { background: rgba(59, 19, 6, 0.18); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 4px; scrollbar-width: none; }
+.chips button { flex: none; min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.chips button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+details.day summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; min-height: 32px; }
+details.day summary .grow { flex: 1; }
+details.day[open] summary { margin-bottom: 8px; }
+.big { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
