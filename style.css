@@ -326,3 +326,27 @@ body.has-rest #wk-act { bottom: calc(var(--nav-h) + 96px + env(safe-area-inset-b
 .dot { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255, 237, 213, 0.3); flex: none; display: grid; place-items: center; font-size: 13px; font-weight: 800; }
 .dot.done { background: var(--ok); border-color: var(--ok); color: #052e16; }
 .dot.cur { border-color: var(--accent); }
+
+/* Home */
+.act-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.act-tile { display: flex; flex-direction: column; gap: 6px; min-height: 160px; margin: 0; padding: 14px; }
+.act-tile h2 { font-size: 19px; line-height: 1.15; margin: 0; font-weight: 800; }
+.act-tile .block, .act-tile .btn { margin-top: auto; min-height: 46px; }
+.act-tile.live { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.act-tile.live .eyebrow, .act-tile.live .muted { color: var(--accent-ink); opacity: 0.8; }
+.act-tile.live .primary { background: var(--accent-ink); color: var(--accent); }
+.meal-mini { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: none; border-radius: 0; padding: 4px 0; min-height: 52px; text-align: left; color: var(--text); font-weight: 400; }
+.meal-mini .thumb { width: 44px; height: 44px; border-radius: 10px; background: var(--card-solid); display: grid; place-items: center; flex: none; overflow: hidden; font-size: 20px; }
+.meal-mini .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.meal-mini .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.meal-mini b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meal-mini small { font-size: 12px; color: var(--muted); }
+.coach-note { margin: 6px 0; font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.coach-note.open { display: block; }
+button.link.accent { color: var(--accent); font-weight: 700; min-height: 36px; }
+.minis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mini { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.mini .label { font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.mini .value { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mini .unit { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.mini .delta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

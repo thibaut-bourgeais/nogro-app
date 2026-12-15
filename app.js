@@ -1110,19 +1110,44 @@ function deltaSince(key, unit) {
   return `${sign}${Math.abs(d)}${unit} depuis le ${new Date(ms[0].date).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`;
 }
 
-// Latest coach comment on the day's meals (today, or one of the last 3 days), with that day's totals.
+// Latest coach comment on the day's meals (today, or one of the last 3 days). Long comments are folded to 2 lines.
+let coachOpen = false;
 function coachCard() {
   const today = localDay(new Date());
   const day = [0, 1, 2, 3].map((n) => addDays(today, -n)).find((d) => state.dayNotes[d]);
   if (!day) return "";
+  const note = state.dayNotes[day];
   const done = state.mealLog.filter((e) => e.date === day && e.est);
-  const totals = done.length ? `${sumLog(done, "kcal")} kcal · ${sumLog(done, "protein")} g prot.` : "";
-  const label = day === today ? "Aujourd'hui" : day === addDays(today, -1) ? "Hier" : fmtDate(day);
-  return `<div class="card hero">
+  const totals = day !== today && done.length ? `${sumLog(done, "kcal")} kcal · ${sumLog(done, "protein")} g prot. estimés` : "";
+  const label = day === today ? "aujourd'hui" : day === addDays(today, -1) ? "hier" : fmtDate(day);
+  const long = note.length > 110;
+  return `<div class="card">
     <div class="eyebrow">Le coach · ${label}</div>
-    <p style="margin:6px 0">${esc(state.dayNotes[day])}</p>
-    ${totals ? `<p class="muted">${totals}</p>` : ""}
-    <button class="small" data-action="go" data-view="food">Voir le journal des repas</button>
+    <p class="coach-note ${coachOpen || !long ? "open" : ""}">${esc(note)}</p>
+    ${totals ? `<p class="muted" style="margin:0">${totals}</p>` : ""}
+    ${long ? `<button class="link accent" data-action="coach-toggle">${coachOpen ? "Réduire" : "Lire la suite"}</button>` : ""}
+  </div>`;
+}
+
+// Today's meals, newest last, with their estimate once the coach has analysed them.
+function todayCard() {
+  const today = localDay(new Date());
+  const list = state.mealLog.filter((e) => e.date === today);
+  if (!list.length) return "";
+  const done = list.filter((e) => e.est);
+  const totals = done.length ? `${sumLog(done, "kcal")} kcal · ${sumLog(done, "protein")} g prot.` : "";
+  const row = (e) => {
+    const thumb = photoStore[e.id]?.thumb;
+    const est = e.est;
+    return `<button class="meal-mini" data-action="go" data-view="food">
+      <span class="thumb">${thumb ? `<img src="${thumb}" alt="">` : e.photo ? "🍽" : "✍"}</span>
+      <span class="grow"><b>${esc(est?.name || e.note || "Repas")}</b><small>${est ? `Analysé${est.protein !== undefined ? ` · ${est.protein} g de protéines` : ""}` : e.uploaded ? "Envoyé · analyse ce soir vers 21 h" : syncEnabled() ? "Envoi en cours…" : "Synchro requise pour l'envoi"}</small></span>
+      <span class="muted">${est?.kcal !== undefined ? `≈ ${est.kcal} kcal` : "en attente"}</span>
+    </button>`;
+  };
+  return `<div class="card">
+    <div class="spread"><div class="eyebrow">Aujourd'hui</div><span class="muted">${totals}</span></div>
+    ${list.slice(-3).map(row).join("")}
   </div>`;
 }
 
@@ -1160,35 +1185,62 @@ function viewHome() {
   const monthCount = state.history.filter((h) => h.startedAt.startsWith(monthKey)).length;
   const hour = new Date().getHours();
   const hello = hour < 6 ? "Bonne nuit" : hour < 18 ? "Salut" : "Bonsoir";
+  const today = localDay(new Date());
+  const meals = state.mealLog.filter((e) => e.date === today);
+  const pending = meals.filter((e) => !e.est).length;
+  const short = (key, unit) => deltaSince(key, unit).split(" depuis")[0];
+  const mini = (label, value, unit, delta) =>
+    `<div class="mini"><div class="label">${label}</div><div class="value">${value === "" ? "—" : esc(value)}<span class="unit">${unit}</span></div><div class="delta">${delta || "&nbsp;"}</div></div>`;
+
+  // Left tile: the workout. Right tile: the meal photo.
+  let work;
+  if (state.active) {
+    work = `<div class="card act-tile live">
+      <div class="eyebrow">Séance en cours</div>
+      <h2>${esc(state.active.name)}</h2>
+      <div class="muted">${state.active.exercises.filter(exDone).length} / ${state.active.exercises.length} exercices</div>
+      <button class="primary block" data-action="go" data-view="workout">Reprendre</button>
+    </div>`;
+  } else if (plan) {
+    work = `<div class="card hero act-tile">
+      <div class="eyebrow">Séance</div>
+      <h2>${esc(plan.name)}</h2>
+      <div class="muted">${plan.exercises.length} exercices</div>
+      <button class="primary block" data-action="start-plan">Démarrer</button>
+    </div>`;
+  } else {
+    work = `<div class="card hero act-tile">
+      <div class="eyebrow">Séance</div>
+      <h2>Aucune séance planifiée</h2>
+      <div class="muted">${autoCoach() ? "Le coach prépare la suivante ce soir." : "Importe un plan ou lance une séance libre."}</div>
+      <button class="primary block" data-action="start-free">Séance libre</button>
+    </div>`;
+  }
+  const food = `<div class="card act-tile">
+    <div class="eyebrow">Repas</div>
+    <h2>${meals.length ? `${meals.length} repas aujourd'hui` : "Aucun repas enregistré"}</h2>
+    <div class="muted">${pending ? "Analyse du coach ce soir vers 21 h" : meals.length ? "Tout est analysé" : "Photographie ton prochain repas"}</div>
+    <label class="btn ghost block" for="meal-cam">📷 Photo</label>
+    <input id="meal-cam" type="file" accept="image/*" capture="environment" hidden data-action="meal-photo">
+  </div>`;
+  const links = [
+    plan && !state.active ? `<button class="small ghost" data-action="start-free">Séance libre</button>` : "",
+    autoCoach() ? "" : state.active ? "" : `<button class="small ghost" data-action="go" data-view="import">Importer un plan</button>`,
+  ].join("");
+
   return `
     <div class="eyebrow">${new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</div>
-    <h1 class="lead">${hello} 👋</h1>
-    <div class="tiles">
-      ${tile("Poids", m?.weightKg ?? "", " kg", deltaSince("weightKg", " kg"))}
-      ${tile("Masse grasse", m?.fatPct ?? "", " %", deltaSince("fatPct", " pt"))}
-      ${tile("IMC", m ? bmi(m.weightKg) : "", "")}
-      ${tile("Séances ce mois", monthCount, "")}
-    </div>
+    <h1 class="lead">${hello}</h1>
+    <div class="act-tiles">${work}${food}</div>
+    ${links.trim() ? `<div class="row" style="margin:-2px 0 12px">${links}</div>` : ""}
+    ${todayCard()}
     ${coachCard()}
-    ${state.active ? `<button class="primary block" data-action="go" data-view="workout" style="margin:0 0 14px">Reprendre la séance en cours</button>` : ""}
-    ${
-      plan
-        ? `<div class="card hero">
-            <div class="eyebrow">Prochaine séance</div>
-            <h2 style="font-size:22px;margin:4px 0">${esc(plan.name)}</h2>
-            ${plan.notes ? `<p class="note">${esc(plan.notes)}</p>` : ""}
-            ${plan.exercises
-              .map((e) => `<div class="ex-line"><span>${esc(e.name)}</span><span class="sets-sum">${e.sets.length} × ${esc(e.sets[0]?.reps ?? "")}</span></div>`)
-              .join("")}
-            ${state.active ? "" : `<button class="primary block" data-action="start-plan">Démarrer la séance</button>`}
-          </div>`
-        : `<div class="card"><p class="muted">${autoCoach() ? "Aucune séance planifiée. Fais une séance libre : le coach du soir la lit tout seul et prépare la suivante." : "Aucune séance planifiée. Fais une séance libre, puis envoie le compte rendu au coach."}</p></div>`
-    }
-    <div class="row">
-      ${state.active ? "" : `<button data-action="start-free">Séance libre</button>`}
-      ${autoCoach() ? "" : `<button class="ghost" data-action="go" data-view="import">Importer un plan</button>`}
+    <div class="minis">
+      ${mini("Poids", m?.weightKg ?? "", " kg", short("weightKg", " kg"))}
+      ${mini("Masse grasse", m?.fatPct ?? "", " %", short("fatPct", " pt"))}
+      ${mini("Séances", monthCount, "", "ce mois")}
     </div>
-    <p id="sync-status" class="muted" style="margin-top:16px;text-align:center">${esc(syncStatusText())}</p>`;
+    <p id="sync-status" class="muted" style="margin-top:14px;text-align:center">${esc(syncStatusText())}</p>`;
 }
 
 // Single-series weight chart: 2px line, 8px dots, crosshair + tooltip on hover/touch.
@@ -2631,6 +2683,9 @@ document.addEventListener("click", async (ev) => {
       if (left > 0) scheduleCountdown(left);
       return tickBar();
     }
+    case "coach-toggle":
+      coachOpen = !coachOpen;
+      return render();
     case "wk-focus":
       wkFocus = ex;
       wkSheet = null;
