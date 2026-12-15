@@ -28,7 +28,12 @@ body {
   padding-bottom: calc(var(--nav-h) + 80px + env(safe-area-inset-bottom));
 }
 
-main { max-width: 640px; margin: 0 auto; padding: 20px 16px; }
+/* Safe areas: env() covers browsers and iOS; --safe-area-inset-* is injected by the Android shell (Capacitor) and is unset elsewhere. */
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: calc(20px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px))) 16px 20px;
+}
 
 h1 { font-size: 28px; font-weight: 800; margin: 8px 0 4px; letter-spacing: -0.02em; }
 h2 { font-size: 17px; font-weight: 700; margin: 0 0 8px; }
@@ -154,8 +159,8 @@ label { display: block; margin: 12px 0 4px; font-size: 13px; color: var(--muted)
 nav.tabs {
   position: fixed;
   left: 0; right: 0; bottom: 0;
-  height: calc(var(--nav-h) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
+  height: calc(var(--nav-h) + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
   background: rgba(59, 19, 6, 0.92);
   backdrop-filter: blur(10px);
   border-top: 1px solid var(--line);
