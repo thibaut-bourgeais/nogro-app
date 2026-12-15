@@ -1,4 +1,4 @@
-# Nogro : notes pour les agents et pour moi
+﻿# Nogro : notes pour les agents et pour moi
 
 Carnet d'entraînement et de nutrition (PWA) dont le coach est un LLM. Ce fichier garde la direction du projet, l'état des lieux et les idées. À relire avant de travailler, à mettre à jour après.
 
@@ -48,7 +48,7 @@ Fait :
    - Étape 3 (codée le 2026-12-15, à valider sur le téléphone) : import automatique du poids et de la masse grasse (une mesure par jour, id `hcAAAA-MM-JJ`, une saisie manuelle du même jour prime, une mesure supprimée ne revient pas) ; résumé de BPM par séance (`hr` : moyenne, max, minutes par tranche de bpm, sur la fenêtre de la séance Nogro, ignoré sous 60 mesures, nouvelles tentatives pendant 3 jours puis `hrFinal`) ajouté au rapport de séance ; import activable par appareil (Profil, carte Santé), lecture seule. Le coach du soir lit `hr` dans `history`. Constat : le plugin renvoie les séances les plus anciennes en premier sur Android (suivre `anchor`) ; la montre n'enregistre des BPM denses qu'en mode exercice ; l'utilisateur oublie parfois d'arrêter ou de porter la montre, donc on se fie aux horaires Nogro.
    - Outils sur le PC de dev : Node.js LTS, JDK 21, SDK Android en ligne de commande (pas d'IDE) ; distribution par APK perso suffit. Procédure dans `native/README.md`. L'app native a son propre stockage : il faut y reconfigurer la synchro GitHub.
 3. ~~Corriger une estimation depuis l'app~~ : abandonné (le coach estime mieux que l'utilisateur, la correction n'est pas utile).
-4. **Prochaine étape : afficher le commentaire du coach sur l'Accueil** (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
+4. ~~Commentaire du coach sur l'Accueil et résumé nutrition 7 jours dans Corps~~ : fait le 2026-12-15 (à valider sur le téléphone) (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
 5. **Fiabiliser la fusion** : donner à chaque section (plan, repas, courses, profil) sa propre date de mise à jour. Aujourd'hui un seul `updatedAt` global : un appareil qui modifie une donnée après le passage du coach peut écraser ses repas et sa liste de courses.
 6. **Liste de courses** : ajout manuel d'articles, et conserver les lignes non cochées quand le coach en génère une nouvelle. (Le coach peut écrire des chaînes simples ou `{text, done}` : les deux sont acceptés.)
 7. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.

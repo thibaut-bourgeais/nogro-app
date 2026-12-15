@@ -1086,6 +1086,49 @@ function deltaSince(key, unit) {
   return `${sign}${Math.abs(d)}${unit} depuis le ${new Date(ms[0].date).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`;
 }
 
+// Latest coach comment on the day's meals (today, or one of the last 3 days), with that day's totals.
+function coachCard() {
+  const today = localDay(new Date());
+  const day = [0, 1, 2, 3].map((n) => addDays(today, -n)).find((d) => state.dayNotes[d]);
+  if (!day) return "";
+  const done = state.mealLog.filter((e) => e.date === day && e.est);
+  const totals = done.length ? `${sumLog(done, "kcal")} kcal · ${sumLog(done, "protein")} g prot.` : "";
+  const label = day === today ? "Aujourd'hui" : day === addDays(today, -1) ? "Hier" : fmtDate(day);
+  return `<div class="card hero">
+    <div class="eyebrow">Le coach · ${label}</div>
+    <p style="margin:6px 0">${esc(state.dayNotes[day])}</p>
+    ${totals ? `<p class="muted">${totals}</p>` : ""}
+    <button class="small" data-action="go" data-view="food">Voir le journal des repas</button>
+  </div>`;
+}
+
+// Last 7 days of estimated intake. Only days with analysed meals count, so a day without photos is never read as "ate nothing".
+function nutritionWeek() {
+  const today = localDay(new Date());
+  const days = [6, 5, 4, 3, 2, 1, 0]
+    .map((n) => addDays(today, -n))
+    .map((d) => {
+      const done = state.mealLog.filter((e) => e.date === d && e.est);
+      return { d, n: done.length, kcal: sumLog(done, "kcal"), protein: sumLog(done, "protein") };
+    })
+    .filter((x) => x.n);
+  if (!days.length) return "";
+  const past = days.filter((x) => x.d !== today);
+  const avg = (k) => Math.round(past.reduce((t, x) => t + x[k], 0) / past.length);
+  const max = Math.max(...days.map((x) => x.kcal), 1);
+  return `<div class="card">
+    <h2>Nutrition (7 jours)</h2>
+    ${past.length ? `<p><strong>${avg("kcal")} kcal</strong> et <strong>${avg("protein")} g de protéines</strong> par jour en moyenne <span class="muted">(${past.length} jour${past.length > 1 ? "s" : ""} enregistré${past.length > 1 ? "s" : ""})</span></p>` : ""}
+    ${days
+      .map(
+        (x) => `<div class="spread"><span class="muted">${x.d === today ? "Aujourd'hui" : fmtDate(x.d)}</span><span>${x.kcal} kcal · ${x.protein} g prot.</span></div>
+        <div class="bar"><span style="width:${Math.round((x.kcal / max) * 100)}%"></span></div>`
+      )
+      .join("")}
+    <p class="muted">Estimations du coach d'après tes photos. Les jours sans repas enregistré ne comptent pas.</p>
+  </div>`;
+}
+
 function viewHome() {
   const plan = state.plan;
   const m = state.measurements.at(-1);
@@ -1102,6 +1145,7 @@ function viewHome() {
       ${tile("IMC", m ? bmi(m.weightKg) : "", "")}
       ${tile("Séances ce mois", monthCount, "")}
     </div>
+    ${coachCard()}
     ${state.active ? `<button class="primary block" data-action="go" data-view="workout" style="margin:0 0 14px">Reprendre la séance en cours</button>` : ""}
     ${
       plan
@@ -1185,6 +1229,7 @@ function viewBody() {
       <div class="spread"><h2>Poids</h2><span class="muted">${esc(deltaSince("weightKg", " kg"))}</span></div>
       ${weightChart()}
     </div>
+    ${nutritionWeek()}
     <form data-form="measure" class="card">
       <h2>Nouvelle mesure</h2>
       <div class="row">
