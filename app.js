@@ -366,6 +366,10 @@ function finishWorkout(form) {
   work = null;
   stopRest();
   releaseWakeLock();
+  if (autoCoach()) {
+    scheduleSync(0);
+    return go("session", session.id);
+  }
   go("report", session.id);
 }
 
@@ -548,6 +552,11 @@ function saveSync() {
 }
 
 const syncEnabled = () => Boolean(sync.owner && sync.repo && sync.token);
+
+// Per-device option: sessions go to the data repo through the normal sync and the 21:00 coach reads them there,
+// so the copy/paste buttons are hidden. Needs sync to be configured, otherwise nothing would reach the coach.
+const AUTO_KEY = "nogro.auto";
+const autoCoach = () => syncEnabled() && localStorage.getItem(AUTO_KEY) === "1";
 
 function b64encode(str) {
   const bytes = new TextEncoder().encode(str);
@@ -1099,11 +1108,11 @@ function viewHome() {
               .join("")}
             ${state.active ? "" : `<button class="primary block" data-action="start-plan">Démarrer la séance</button>`}
           </div>`
-        : `<div class="card"><p class="muted">Aucune séance planifiée. Fais une séance libre, puis envoie le compte rendu au coach.</p></div>`
+        : `<div class="card"><p class="muted">${autoCoach() ? "Aucune séance planifiée. Fais une séance libre : le coach du soir la lit tout seul et prépare la suivante." : "Aucune séance planifiée. Fais une séance libre, puis envoie le compte rendu au coach."}</p></div>`
     }
     <div class="row">
       ${state.active ? "" : `<button data-action="start-free">Séance libre</button>`}
-      <button class="ghost" data-action="go" data-view="import">Importer un plan</button>
+      ${autoCoach() ? "" : `<button class="ghost" data-action="go" data-view="import">Importer un plan</button>`}
     </div>
     <p id="sync-status" class="muted" style="margin-top:16px;text-align:center">${esc(syncStatusText())}</p>`;
 }
@@ -1471,7 +1480,7 @@ function viewFood() {
         ? `<button class="small" data-action="quiz-start" style="margin-bottom:10px">Refaire le questionnaire</button>`
         : `<div class="card"><h2>Questionnaire de départ</h2><p class="muted">${QUIZ.length} questions courtes pour que le coach connaisse tes habitudes, tes goûts et tes contraintes.</p><button class="primary block" data-action="quiz-start">Commencer</button></div>`
     }
-    <button class="primary block" style="margin:0 0 6px" data-action="go" data-view="foodPrompt">Demander de nouvelles idées</button>
+    ${autoCoach() ? `<p class="note">Le coach du soir renouvelle les idées de repas tout seul.</p>` : `<button class="primary block" style="margin:0 0 6px" data-action="go" data-view="foodPrompt">Demander de nouvelles idées</button>`}
     ${groups || `<div class="card"><p class="muted">Aucune idée pour l'instant. Renseigne tes goûts et demande des idées au coach.</p></div>`}
     ${
       shop.length
@@ -2064,7 +2073,7 @@ function viewHistory() {
     <div class="eyebrow">${state.history.length} séances</div>
     <h1 class="lead">Historique</h1>
     ${state.history.length ? radarChart() : ""}
-    <button class="primary block" style="margin:0 0 14px" data-action="go" data-view="report" data-id="weekly">Bilan de la semaine pour le coach</button>
+    ${autoCoach() ? "" : `<button class="primary block" style="margin:0 0 14px" data-action="go" data-view="report" data-id="weekly">Bilan de la semaine pour le coach</button>`}
     <div class="spread" style="margin-bottom:10px">
       <h2 style="margin:0">Séances</h2>
       <span class="seg">
@@ -2103,7 +2112,7 @@ function viewSession(id) {
       ${f.pain ? `<p>Douleur : ${esc(f.pain)}</p>` : ""}
       ${f.notes ? `<p>Notes : ${esc(f.notes)}</p>` : ""}
     </div>
-    <button class="primary block" data-action="go" data-view="report" data-id="${h.id}">Compte rendu pour le coach</button>
+    ${autoCoach() ? `<p class="note">Cette séance part toute seule vers le coach du soir (synchro GitHub).</p>` : `<button class="primary block" data-action="go" data-view="report" data-id="${h.id}">Compte rendu pour le coach</button>`}
     <button class="block danger" data-action="del-session" data-id="${h.id}">Supprimer la séance</button>
     <button class="block" data-action="go" data-view="history">Retour</button>`;
 }
@@ -2329,6 +2338,15 @@ function viewSettings() {
       <button type="submit" class="primary block">Enregistrer & synchroniser</button>
       <p id="sync-status" class="muted">${esc(syncStatusText())}</p>
     </form>
+    <div class="card">
+      <h2>Coach automatique</h2>
+      <p class="muted">Tes séances et tes repas sont envoyés au dépôt de données par la synchro, et le coach de 21 h les analyse et prépare la suite. Plus de copier-coller : les boutons « compte rendu », « importer un plan » et « nouvelles idées » disparaissent.</p>
+      ${
+        syncEnabled()
+          ? `<p class="note">${autoCoach() ? "Option activée : les boutons de copier-coller sont retirés." : "Option désactivée : tu gardes le copier-coller."}</p><button class="${autoCoach() ? "" : "primary "}block" data-action="auto-toggle">${autoCoach() ? "Revenir au copier-coller" : "Envoyer mes comptes rendus au coach du soir"}</button>`
+          : `<p class="note">Configure d'abord la synchro GitHub ci-dessus : sans elle, rien n'arrive au coach.</p>`
+      }
+    </div>
     ${
       healthPlugin()
         ? `<div class="card">
@@ -2527,6 +2545,10 @@ document.addEventListener("click", async (ev) => {
       save();
       return render();
     }
+    case "auto-toggle":
+      if (localStorage.getItem(AUTO_KEY) === "1") localStorage.removeItem(AUTO_KEY);
+      else localStorage.setItem(AUTO_KEY, "1");
+      return render();
     case "health-on":
       return healthEnable();
     case "health-off":
