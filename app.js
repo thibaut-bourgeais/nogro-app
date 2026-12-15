@@ -37,6 +37,8 @@ let view = state.active ? "workout" : "home";
 let viewArg = null;
 let rest = null; // { endAt: epoch ms, totalS: number }
 let work = null; // running stopwatch: { ex, set, goAt: epoch ms, target: s }
+let wkFocus = null; // index of the exercise shown in the workout view (null = first unfinished)
+let wkSheet = null; // null | "list" | "menu": open bottom sheet in the workout view
 let wakeLock = null;
 
 // ---------- storage ----------
@@ -294,6 +296,7 @@ function lastPerf(name) {
 }
 
 function go(v, arg = null) {
+  wkSheet = null;
   view = v;
   viewArg = arg;
   render();
@@ -319,6 +322,7 @@ function startWorkout(fromPlan) {
         }))
       : [],
   };
+  wkFocus = null;
   save();
   go("workout");
 }
@@ -337,8 +341,11 @@ function addExercise(name) {
     timed: Boolean(prev?.timed ?? CATALOG_TIMED.has(deaccent(name))),
     sets: [{ kg: seed?.kg ?? "", reps: seed?.reps ?? "", rpe: "", done: false }],
   });
+  wkFocus = state.active.exercises.length - 1;
+  wkSheet = null;
   save();
   render();
+  window.scrollTo(0, 0);
 }
 
 function finishWorkout(form) {
@@ -484,7 +491,13 @@ function stopWork(save_ = true) {
 
 const fmtClock = (s) => `${s < 0 ? "+" : ""}${Math.floor(Math.abs(s) / 60)}:${String(Math.abs(s) % 60).padStart(2, "0")}`;
 
+// Lets the fixed action button of the workout view stack above the rest bar.
 function tickBar() {
+  tickBarInner();
+  document.body.classList.toggle("has-rest", !$("#rest").hidden);
+}
+
+function tickBarInner() {
   const el = $("#rest");
   if (work) {
     const sinceGo = Math.floor((Date.now() - work.goAt) / 1000);
@@ -522,6 +535,17 @@ function tickBar() {
 }
 
 setInterval(tickBar, 250);
+
+const fmtElapsed = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, "0");
+  return `${h ? `${h}:` : ""}${m}:${String(s % 60).padStart(2, "0")}`;
+};
+setInterval(() => {
+  const el = $("#wk-elapsed");
+  if (el && state.active) el.textContent = fmtElapsed(Date.now() - new Date(state.active.startedAt));
+}, 1000);
 
 async function holdWakeLock() {
   try {
@@ -1800,79 +1824,160 @@ function navBar() {
   ).join("")}</nav>`;
 }
 
+// Workout view: one exercise at a time, a fixed action button, and two bottom sheets (exercise list, exercise menu).
+const exDone = (x) => x.sets.length > 0 && x.sets.every((q) => q.done);
+
+function wkIdx(a) {
+  if (wkFocus !== null && wkFocus >= 0 && wkFocus < a.exercises.length) return wkFocus;
+  const i = a.exercises.findIndex((x) => x.sets.some((q) => !q.done));
+  return i < 0 ? Math.max(0, a.exercises.length - 1) : i;
+}
+
+const setsLabel = (x) => `${x.sets.length} × ${x.sets[0]?.reps === "" || x.sets[0]?.reps === undefined ? "?" : x.sets[0].reps}${x.timed ? " s" : ""}`;
+
+function wkSheetHtml(a, i) {
+  if (wkSheet === "menu") {
+    const e = a.exercises[i];
+    const item = (action, label, extra = "", cls = "") => `<button class="sheet-item ${cls}" data-action="${action}" data-ex="${i}" ${extra}>${label}</button>`;
+    return `
+      <button class="sheet-bg" data-action="wk-close" aria-label="Fermer"></button>
+      <div class="sheet-panel">
+        <div class="sheet-grip"></div>
+        <div class="eyebrow">${esc(e.name)}</div>
+        ${e.note ? `<p class="note" style="margin:6px 0">${esc(e.note)}</p>` : ""}
+        ${item("ex-info", "Fiche de l'exercice", `data-name="${esc(e.name)}"`)}
+        ${item("work-start", "Chronométrer une série")}
+        ${item("ex-move", "Monter", `data-dir="-1" ${i === 0 ? "disabled" : ""}`)}
+        ${item("ex-move", "Descendre", `data-dir="1" ${i === a.exercises.length - 1 ? "disabled" : ""}`)}
+        <div class="sheet-item" style="cursor:default">
+          <span style="flex:1">Repos entre séries</span>
+          <button class="small" data-action="rest-set" data-ex="${i}" data-s="-15" aria-label="Moins 15 secondes">−</button>
+          <span style="min-width:52px;text-align:center;font-variant-numeric:tabular-nums">${Number(e.restS) || REST_DEFAULT_S} s</span>
+          <button class="small" data-action="rest-set" data-ex="${i}" data-s="15" aria-label="Plus 15 secondes">+</button>
+        </div>
+        <input class="ex-comment" data-field="comment" data-ex="${i}" value="${esc(e.comment ?? "")}" placeholder="Ressenti, gêne, réglage machine…" autocomplete="off" style="margin-top:10px">
+        ${item("del-ex", "Retirer cet exercice", "", "danger")}
+      </div>`;
+  }
+  if (wkSheet === "list" || !a.exercises.length) {
+    const rows = a.exercises
+      .map((x, k) => {
+        const done = x.sets.filter((q) => q.done).length;
+        return `
+        <div class="wk-row ${k === i ? "cur" : ""}">
+          <button class="wk-row-main" data-action="wk-focus" data-ex="${k}">
+            <span class="dot ${exDone(x) ? "done" : k === i ? "cur" : ""}">${exDone(x) ? "✓" : ""}</span>
+            <span class="grow">${esc(x.name)}</span><span class="muted">${done}/${x.sets.length}</span>
+          </button>
+          <span class="reorder">
+            <button data-action="ex-move" data-ex="${k}" data-dir="-1" ${k === 0 ? "disabled" : ""} aria-label="Monter">▲</button>
+            <button data-action="ex-move" data-ex="${k}" data-dir="1" ${k === a.exercises.length - 1 ? "disabled" : ""} aria-label="Descendre">▼</button>
+          </span>
+        </div>`;
+      })
+      .join("");
+    return `
+      <button class="sheet-bg" data-action="wk-close" aria-label="Fermer"></button>
+      <div class="sheet-panel">
+        <div class="sheet-grip"></div>
+        <div class="spread"><h2 style="margin:0">Exercices</h2><button class="small" data-action="wk-close">Fermer</button></div>
+        ${a.plan?.notes ? `<p class="note">${esc(a.plan.notes)}</p>` : ""}
+        <div style="margin:8px 0">${rows}</div>
+        <form data-form="add-ex" class="row">
+          <input name="exName" id="ex-add" placeholder="Ajouter un exercice" autocomplete="off">
+          <button type="submit" style="flex:0">+</button>
+        </form>
+        <div id="ex-suggest" class="suggest-list"></div>
+        <button class="primary block" data-action="go" data-view="finish">Terminer la séance</button>
+        <div class="row" style="margin-top:8px">
+          <button class="ghost" data-action="rpe-help">Échelle RPE</button>
+          <button class="danger" data-action="discard">Abandonner</button>
+        </div>
+      </div>`;
+  }
+  return "";
+}
+
 function viewWorkout() {
   const a = state.active;
   if (!a) return viewHome();
   holdWakeLock();
-  const exHtml = a.exercises
-    .map((e, i) => {
-      const prev = lastPerf(e.name);
-      const best = bestE1rm(e.name);
+  const n = a.exercises.length;
+  const i = wkIdx(a);
+  const e = a.exercises[i];
+  const segs = a.exercises
+    .map((x, k) => `<button class="${exDone(x) ? "done" : ""} ${k === i ? "cur" : ""}" data-action="wk-focus" data-ex="${k}" aria-label="${esc(x.name)}"></button>`)
+    .join("");
+  const head = `
+    <div class="wk-head">
+      <div class="spread"><button class="link" data-action="go" data-view="home">‹ Accueil</button><span id="wk-elapsed" class="wk-time">${fmtElapsed(Date.now() - new Date(a.startedAt))}</span></div>
+      <div class="spread" style="gap:10px">
+        <input class="title-input" data-field="name" value="${esc(a.name)}" aria-label="Nom de la séance">
+        <button class="small ghost" data-action="wk-list" style="flex:none">${n ? `Exo ${i + 1} / ${n} ▾` : "Exercices ▾"}</button>
+      </div>
+      ${n ? `<div class="segs">${segs}</div>` : ""}
+    </div>`;
+  if (!e) return `${head}<div class="card"><p class="muted">Aucun exercice : ajoute-en un.</p></div>${wkSheetHtml(a, 0)}`;
+
+  const prev = lastPerf(e.name);
+  const best = bestE1rm(e.name);
+  const cur = e.sets.findIndex((q) => !q.done);
+  const setsHtml = e.sets
+    .map((q, j) => {
+      const p = prev?.sets[j];
+      const pr = q.done && !e.timed && best && e1rm(q) > best;
       return `
-      <div class="card">
-        <div class="spread">
-          <span class="reorder">
-            <button data-action="ex-move" data-ex="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Monter">▲</button>
-            <button data-action="ex-move" data-ex="${i}" data-dir="1" ${i === a.exercises.length - 1 ? "disabled" : ""} aria-label="Descendre">▼</button>
-          </span>
-          <h2 style="flex:1">${esc(e.name)}</h2>
-          <span class="row" style="flex:0">
-            <button class="small" data-action="work-start" data-ex="${i}" aria-label="Chronomètre">⏱</button>
-            <button class="small" data-action="ex-info" data-name="${esc(e.name)}" aria-label="Fiche exercice">ⓘ</button>
-            <button class="small danger" data-action="del-ex" data-ex="${i}">✕</button>
-          </span>
-        </div>
-        ${e.note ? `<p class="note">${esc(e.note)}</p>` : ""}
-        ${prev ? `<p class="muted">Dernière fois (${fmtDate(prev.date)}) : ${fmtSets(prev)}${prev.comment ? ` · « ${esc(prev.comment)} »` : ""}</p>` : ""}
-        <div class="sets">
-          <div class="set head"><span>#</span><span>Préc.</span><span>kg</span><span>${e.timed ? "sec" : "reps"}</span><button class="link-head" data-action="rpe-help">RPE ⓘ</button><span></span></div>
-          ${e.sets
-            .map(
-              (s, j) => {
-                const p = prev?.sets[j];
-                const pr = s.done && !e.timed && best && e1rm(s) > best;
-                return `
-            <div class="set ${s.done ? "done" : ""}">
-              <span class="num" ${pr ? 'title="Record"' : ""}>${pr ? "🏆" : j + 1}</span>
-              <span class="prev">${p ? esc(prev.timed ? `${p.reps} s` : `${p.kg === "" || p.kg === undefined ? "" : p.kg}×${p.reps}`) : "—"}</span>
-              <input inputmode="decimal" data-field="kg" data-ex="${i}" data-set="${j}" value="${esc(s.kg)}">
-              <input inputmode="numeric" data-field="reps" data-ex="${i}" data-set="${j}" value="${esc(s.reps)}">
-              <input inputmode="decimal" data-field="rpe" data-ex="${i}" data-set="${j}" value="${esc(s.rpe)}">
-              <button class="check" data-action="toggle-set" data-ex="${i}" data-set="${j}">✓</button>
-            </div>`;
-              }
-            )
-            .join("")}
-        </div>
-        <div class="row" style="margin-top:8px">
-          <button class="small" data-action="add-set" data-ex="${i}">+ Série</button>
-          <button class="small" data-action="del-set" data-ex="${i}">− Série</button>
-          <label class="muted" style="margin:0;text-align:right">Repos (s)</label>
-          <input inputmode="numeric" data-field="restS" data-ex="${i}" value="${esc(e.restS)}" style="padding:6px">
-        </div>
-        <input class="ex-comment" data-field="comment" data-ex="${i}" value="${esc(e.comment ?? "")}" placeholder="Ressenti, gêne, réglage machine…" autocomplete="off">
-      </div>`;
+        <div class="set ${q.done ? "done" : ""} ${j === cur ? "cur" : ""}">
+          <span class="num" ${pr ? 'title="Record"' : ""}>${pr ? "🏆" : j + 1}</span>
+          <span class="prev">${p ? esc(prev.timed ? `${p.reps} s` : `${p.kg === "" || p.kg === undefined ? "" : p.kg}×${p.reps}`) : "—"}</span>
+          <input inputmode="decimal" data-field="kg" data-ex="${i}" data-set="${j}" value="${esc(q.kg)}" aria-label="kg">
+          <input inputmode="numeric" data-field="reps" data-ex="${i}" data-set="${j}" value="${esc(q.reps)}" aria-label="${e.timed ? "secondes" : "répétitions"}">
+          <input inputmode="decimal" data-field="rpe" data-ex="${i}" data-set="${j}" value="${esc(q.rpe)}" aria-label="RPE">
+          <button class="check" data-action="toggle-set" data-ex="${i}" data-set="${j}" aria-label="Valider la série ${j + 1}">✓</button>
+        </div>`;
     })
     .join("");
+  const nx = a.exercises.findIndex((x, k) => k > i && !exDone(x));
+  const next = nx >= 0 ? a.exercises[nx] : null;
+
+  // Primary action: validate the current set, start the stopwatch, or move on.
+  let act;
+  if (cur >= 0) {
+    const q = e.sets[cur];
+    const v = (x) => (x === "" || x === undefined ? "—" : x);
+    act = e.timed
+      ? `<button class="primary block" data-action="work-start" data-ex="${i}">Lancer le chrono · série ${cur + 1}</button>`
+      : `<button class="primary block" data-action="toggle-set" data-ex="${i}" data-set="${cur}">✓ Valider la série ${cur + 1} · ${esc(v(q.kg))} kg × ${esc(v(q.reps))}</button>`;
+  } else if (next) {
+    act = `<button class="primary block" data-action="wk-focus" data-ex="${nx}">Exercice suivant</button>`;
+  } else {
+    act = `<button class="primary block" data-action="go" data-view="finish">Terminer la séance</button>`;
+  }
 
   return `
-    <input class="title-input" data-field="name" value="${esc(a.name)}">
-    <button class="small ghost" data-action="rpe-help" style="margin:6px 0">Échelle RPE</button>
-    <p class="muted">Débutée ${new Date(a.startedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</p>
-    ${a.plan?.notes ? `<p class="note">${esc(a.plan.notes)}</p>` : ""}
-    ${exHtml}
-    <div class="card">
-      <form data-form="add-ex" class="row">
-        <input name="exName" id="ex-add" placeholder="Ajouter un exercice" autocomplete="off">
-        <button type="submit" style="flex:0">+</button>
-      </form>
-      <div id="ex-suggest" class="suggest-list"></div>
+    ${head}
+    <div class="card wk-card">
+      <div class="spread" style="gap:8px">
+        <h2 style="flex:1;margin:0">${esc(e.name)}</h2>
+        <button class="icon-btn" data-action="wk-menu" aria-label="Options de l'exercice">⋯</button>
+      </div>
+      ${e.note ? `<p class="note wk-note">${esc(e.note)}</p>` : ""}
+      ${prev ? `<p class="muted" style="margin:6px 0 0">Dernière fois (${fmtDate(prev.date)}) : ${fmtSets(prev)}${prev.comment ? ` · « ${esc(prev.comment)} »` : ""}</p>` : ""}
+      <div class="sets">
+        <div class="set head"><span>#</span><span>Préc.</span><span>kg</span><span>${e.timed ? "sec" : "reps"}</span><button class="link-head" data-action="rpe-help">RPE ⓘ</button><span></span></div>
+        ${setsHtml}
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="small" data-action="add-set" data-ex="${i}">+ Série</button>
+        <button class="small" data-action="del-set" data-ex="${i}">− Série</button>
+        <span class="muted" style="flex:1;text-align:right">Repos ${Number(e.restS) || REST_DEFAULT_S} s</span>
+      </div>
+      ${e.comment ? `<button class="link" data-action="wk-menu" style="margin-top:6px;text-align:left">Ressenti : ${esc(e.comment)}</button>` : ""}
     </div>
-    <button class="primary block" data-action="go" data-view="finish">Terminer la séance</button>
-    <div class="row" style="margin-top:8px">
-      <button data-action="go" data-view="home">Accueil</button>
-      <button class="danger" data-action="discard">Abandonner</button>
-    </div>`;
+    ${next ? `<button class="wk-next" data-action="wk-focus" data-ex="${nx}"><span>Suivant</span><b>${esc(next.name)} · ${esc(setsLabel(next))}</b><span>›</span></button>` : ""}
+    <div class="wk-spacer"></div>
+    <div id="wk-act">${act}</div>
+    ${wkSheetHtml(a, i)}`;
 }
 
 function viewFinish() {
@@ -2471,6 +2576,7 @@ document.addEventListener("click", async (ev) => {
     case "toggle-set": {
       const s = a.exercises[ex].sets[set];
       s.done = !s.done;
+      wkFocus = ex; // stay on this exercise, so the last green set is seen before moving on
       save();
       render();
       if (s.done) startRest(Number(a.exercises[ex].restS) || REST_DEFAULT_S);
@@ -2479,7 +2585,9 @@ document.addEventListener("click", async (ev) => {
     case "ex-move": {
       const to = ex + Number(t.dataset.dir);
       if (to < 0 || to >= a.exercises.length) return;
+      const f = wkIdx(a);
       [a.exercises[ex], a.exercises[to]] = [a.exercises[to], a.exercises[ex]];
+      wkFocus = f === ex ? to : f === to ? ex : f;
       // Keep a running stopwatch on the same exercise.
       if (work) work.ex = work.ex === ex ? to : work.ex === to ? ex : work.ex;
       save();
@@ -2500,13 +2608,17 @@ document.addEventListener("click", async (ev) => {
       return render();
     case "del-ex":
       if (!confirm(`Supprimer ${a.exercises[ex].name} ?`)) return;
+      const f = wkIdx(a);
       a.exercises.splice(ex, 1);
+      wkFocus = Math.max(0, Math.min(f - (ex < f ? 1 : 0), a.exercises.length - 1));
+      wkSheet = null;
       save();
       return render();
     case "discard":
       if (!confirm("Abandonner la séance ? Rien ne sera enregistré.")) return;
       state.active = null;
       work = null;
+      wkFocus = null;
       save();
       stopRest();
       releaseWakeLock();
@@ -2519,7 +2631,28 @@ document.addEventListener("click", async (ev) => {
       if (left > 0) scheduleCountdown(left);
       return tickBar();
     }
+    case "wk-focus":
+      wkFocus = ex;
+      wkSheet = null;
+      render();
+      return window.scrollTo(0, 0);
+    case "wk-list":
+      wkSheet = "list";
+      return render();
+    case "wk-menu":
+      wkSheet = "menu";
+      return render();
+    case "wk-close":
+      wkSheet = null;
+      return render();
+    case "rest-set": {
+      const x = a.exercises[ex];
+      x.restS = Math.max(15, (Number(x.restS) || REST_DEFAULT_S) + Number(t.dataset.s));
+      save();
+      return render();
+    }
     case "work-start":
+      wkSheet = null;
       return startWork(ex);
     case "work-stop":
       return stopWork(true);

@@ -290,3 +290,39 @@ details.meal[open] { background: rgba(74, 26, 8, 0.85); }
 .logrow .grow { flex: 1; min-width: 0; }
 details.mealtext { margin-top: 12px; }
 details.mealtext summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 8px 0; }
+
+/* Workout: focus layout */
+.wk-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.wk-head .title-input { flex: 1; min-width: 0; font-size: 22px; }
+.wk-time { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+button.link { background: none; border: none; padding: 0; min-height: 44px; color: var(--muted); font-weight: 600; font-size: 14px; }
+.segs { display: flex; gap: 4px; }
+.segs button { flex: 1; height: 24px; min-height: 0; padding: 0; background: none; border: none; border-radius: 0; position: relative; }
+.segs button::after { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 5px; border-radius: 3px; background: rgba(255, 237, 213, 0.22); }
+.segs button.done::after { background: var(--ok); }
+.segs button.cur::after { background: var(--accent); }
+.icon-btn { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; flex: none; font-size: 22px; line-height: 1; }
+.wk-card h2 { font-size: 21px; line-height: 1.15; }
+.wk-note { margin: 6px 0 0; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wk-card .set input { height: 44px; padding: 0 4px; font-size: 19px; font-weight: 700; }
+.wk-card .check { min-height: 44px; height: 44px; }
+.set.cur { background: rgba(255, 209, 102, 0.1); border-radius: 14px; box-shadow: 0 0 0 1px var(--accent); padding: 3px 4px; margin: 0 -4px; }
+.wk-next { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; background: none; border: none; color: var(--muted); text-align: left; padding: 0 4px; font-size: 14px; }
+.wk-next b { flex: 1; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-spacer { height: 90px; }
+#wk-act { position: fixed; left: 12px; right: 12px; bottom: calc(var(--nav-h) + 10px + env(safe-area-inset-bottom)); z-index: 10; }
+#wk-act .primary { margin: 0; min-height: 54px; font-size: 17px; font-weight: 800; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+body.has-rest #wk-act { bottom: calc(var(--nav-h) + 96px + env(safe-area-inset-bottom)); }
+.sheet-bg { position: fixed; inset: 0; background: rgba(20, 6, 2, 0.62); z-index: 30; border: none; border-radius: 0; padding: 0; min-height: 0; }
+.sheet-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; background: var(--card-solid); border-top: 1px solid var(--line); border-radius: 22px 22px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); max-height: 88vh; overflow: auto; }
+.sheet-grip { width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 237, 213, 0.3); margin: 0 auto 10px; }
+.sheet-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; background: none; border: none; border-bottom: 1px solid var(--line); border-radius: 0; text-align: left; font-size: 16px; font-weight: 600; color: var(--text); padding: 0 6px; }
+.sheet-item:disabled { opacity: 0.35; }
+.sheet-item.danger { color: var(--danger); }
+.wk-row { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); border-radius: 12px; }
+.wk-row.cur { background: rgba(255, 209, 102, 0.12); }
+.wk-row-main { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; border: none; border-radius: 0; text-align: left; font-size: 16px; color: var(--text); padding: 0 8px; }
+.wk-row-main .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255, 237, 213, 0.3); flex: none; display: grid; place-items: center; font-size: 13px; font-weight: 800; }
+.dot.done { background: var(--ok); border-color: var(--ok); color: #052e16; }
+.dot.cur { border-color: var(--accent); }
