@@ -4,7 +4,7 @@ Capacitor wrapper around the PWA at the repo root. **The browser version stays t
 
 ## Prerequisites
 
-Node.js LTS, JDK 17+, Android Studio (Android SDK). The phone needs developer options and USB debugging for direct installs.
+Node.js LTS, JDK 21 (Capacitor 9 needs it), the Android SDK command-line tools (no IDE needed; install `platforms/android-37.0`, `build-tools/37.0.0` and `platform-tools` with `sdkmanager`), `JAVA_HOME` and `ANDROID_HOME` set. The phone needs developer options and USB debugging for direct installs.
 
 ## First time
 
@@ -13,7 +13,9 @@ cd native
 npm install
 npx cap add android   # once; creates native/android
 npm run sync          # copies the web files and updates the Android project
-npm run open          # opens Android Studio; press Run with the phone plugged in
+# Android Studio is optional (`npm run open`). From the command line:
+cd android && ./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ## After changing the web app

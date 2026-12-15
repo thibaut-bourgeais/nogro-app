@@ -40,10 +40,10 @@ Fait :
 1. **Valider la boucle du soir avec de vraies photos** : précision des estimations, ton des commentaires, conflits d'écriture entre l'app et le coach (règle `updatedAt`). Ajuster le prompt de la tâche.
 2. **Enveloppe Android avec Capacitor** : garder `app.js`, ajouter un plugin Health Connect.
    - **Règle absolue : la PWA reste compatible navigateur** tant que l'enveloppe Android n'est pas validée sur téléphone, et même après : tout appel natif passe par une couche qui retombe proprement (sans erreur) dans un navigateur ordinaire. Les fichiers de la racine restent la source unique ; le projet Capacitor vit dans `native/` et en copie les fichiers (aucune duplication à maintenir).
-   - Étape 1 (en cours) : enveloppe seule, identique à la PWA, APK installé sur le téléphone. Aucun changement fonctionnel.
+   - Étape 1 (faite le 2026-12-15) : enveloppe seule, identique à la PWA, APK debug compilé en ligne de commande et installé sur le téléphone (`app.nogro.coach`). Aucun changement fonctionnel. Reste à valider l'usage réel sur le téléphone (synchro, photos, caméra).
    - Étape 2 : plugin Health Connect (poids, fréquence cardiaque, séances), lecture après synchro, pas en direct. Pas d'API cloud Samsung Health publique, donc passer par Health Connect. À vérifier : plugin maintenu et compatible avec la version de Capacitor, ce que la montre y écrit réellement, droits demandés, stockage sécurisé du token GitHub.
    - Étape 3 : poids automatique dans Corps, BPM dans le rapport de séance, lecture par le coach du soir.
-   - Outils : Node.js LTS, JDK 17+ et Android Studio (SDK) sur le PC de dev ; distribution par APK perso suffit.
+   - Outils sur le PC de dev : Node.js LTS, JDK 21, SDK Android en ligne de commande (pas d'IDE) ; distribution par APK perso suffit. Procédure dans `native/README.md`. L'app native a son propre stockage : il faut y reconfigurer la synchro GitHub.
 3. **Corriger une estimation** depuis l'app (kcal/protéines, type de repas) et retour au coach ; suppression de la photo aussi dans le dépôt.
 4. **Afficher le commentaire du coach sur l'Accueil** (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
 5. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
