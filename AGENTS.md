@@ -1,4 +1,4 @@
-﻿# Nogro : notes pour les agents et pour moi
+# Nogro : notes pour les agents et pour moi
 
 Carnet d'entraînement et de nutrition (PWA) dont le coach est un LLM. Ce fichier garde la direction du projet, l'état des lieux et les idées. À relire avant de travailler, à mettre à jour après.
 
@@ -23,6 +23,7 @@ Carnet d'entraînement et de nutrition (PWA) dont le coach est un LLM. Ce fichie
 
 - **Déployer** : pousser sur `main`, GitHub Pages publie. **Incrémenter `CACHE` dans `sw.js`** à chaque déploiement, sinon les téléphones gardent l'ancienne version.
 - **Coach du soir (cloud)** : tâche planifiée claude.ai « Nogro : coach du soir (21 h) », visible dans la section « Scheduled » de claude.ai/code/routines, `CRON_TZ=Europe/Paris 0 21 * * *`, modèle Sonnet 5.5, dépôt `nogro-data`, pousse directement sur `main` (testé le 2026-12-15, commit `87bd914`). Le prompt contient les règles de repas de l'utilisateur (issues du questionnaire) : le mettre à jour si le questionnaire change.
+  - **Idées de repas et courses au fil de l'eau (depuis le 2026-12-15)** : le coach ne régénère plus tout. Il ajoute une idée pour chaque plat mangé sans équivalent (3 par soir au plus), complète seulement les catégories manquantes, ne supprime jamais une idée ni une ligne de courses existante (ajouts manuels compris), et n'ajoute aux courses que ce qu'exigent les nouvelles idées.
 - Une ancienne tâche locale `nogro-coach-soir` existe, **en pause** (doublon de la tâche cloud). Ne pas la réactiver sans désactiver l'autre.
 - Le coach consomme le quota de l'abonnement Pro. Pas d'accès API facturable pour l'instant.
 
@@ -50,7 +51,7 @@ Fait :
 3. ~~Corriger une estimation depuis l'app~~ : abandonné (le coach estime mieux que l'utilisateur, la correction n'est pas utile).
 4. ~~Commentaire du coach sur l'Accueil et résumé nutrition 7 jours dans Corps~~ : fait le 2026-12-15 (à valider sur le téléphone) (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
 5. **Fiabiliser la fusion** : donner à chaque section (plan, repas, courses, profil) sa propre date de mise à jour. Aujourd'hui un seul `updatedAt` global : un appareil qui modifie une donnée après le passage du coach peut écraser ses repas et sa liste de courses.
-6. **Liste de courses** : ajout manuel d'articles, et conserver les lignes non cochées quand le coach en génère une nouvelle. (Le coach peut écrire des chaînes simples ou `{text, done}` : les deux sont acceptés.)
+6. ~~Liste de courses~~ : ajout manuel fait (onglet Courses) ; le coach conserve désormais toutes les lignes. (Le coach peut écrire des chaînes simples ou `{text, done}` : les deux sont acceptés.)
 7. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
 
 ## Idées (non décidées)
