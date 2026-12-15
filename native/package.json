@@ -12,6 +12,7 @@
   "dependencies": {
     "@capacitor/android": "^9.2.0",
     "@capacitor/cli": "^9.2.0",
-    "@capacitor/core": "^9.2.0"
+    "@capacitor/core": "^9.2.0",
+    "@capgo/capacitor-health": "^9.0.1"
   }
 }

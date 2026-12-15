@@ -6,7 +6,7 @@ const root = new URL("../../", import.meta.url);
 const www = new URL("../www/", import.meta.url);
 
 // sw.js is left out on purpose: the service worker is for the browser, the app already ships its files.
-const FILES = ["index.html", "app.js", "style.css", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
+const FILES = ["index.html", "app.js", "style.css", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "privacypolicy.html"];
 
 rmSync(www, { recursive: true, force: true });
 mkdirSync(www, { recursive: true });

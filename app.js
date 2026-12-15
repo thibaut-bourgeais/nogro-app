@@ -2107,6 +2107,54 @@ function viewSession(id) {
     <button class="block" data-action="go" data-view="history">Retour</button>`;
 }
 
+// Health Connect (Android shell only). In a browser window.Capacitor is absent, so this is null and the UI stays hidden.
+const healthPlugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Health : null);
+
+async function healthTest(out) {
+  const H = healthPlugin();
+  const log = (t) => (out.textContent += `${t}\n`);
+  out.textContent = "";
+  try {
+    const av = await H.isAvailable();
+    log(`Disponibilité : ${JSON.stringify(av)}`);
+    if (!av.available) return;
+    const st = await H.requestAuthorization({ read: ["weight", "bodyFat", "heartRate", "workouts"], write: [] });
+    log(`Autorisations : ${JSON.stringify(st)}`);
+    const end = new Date();
+    const start = new Date(end.getTime() - 30 * 24 * 3600 * 1000);
+    const range = { startDate: start.toISOString(), endDate: end.toISOString() };
+    const w = await H.readSamples({ dataType: "weight", ...range, limit: 5 });
+    log(`Poids (5 derniers) : ${JSON.stringify(w.samples)}`);
+    const f = await H.readSamples({ dataType: "bodyFat", ...range, limit: 3 });
+    log(`Graisse : ${JSON.stringify(f.samples)}`);
+    // On Android the first page holds the OLDEST workouts of the window: follow the anchor to the end, then keep the newest.
+    let wks = [];
+    let anchor;
+    for (let i = 0; i < 10; i++) {
+      const page = await H.queryWorkouts({ ...range, limit: 50, ...(anchor ? { anchor } : {}) });
+      wks = wks.concat(page.workouts || []);
+      anchor = page.anchor;
+      if (!anchor) break;
+    }
+    wks.sort((x, y) => y.startDate.localeCompare(x.startDate));
+    log(`Séances de la montre (30 j) : ${wks.length}, les 6 plus récentes :`);
+    for (const x of wks.slice(0, 6)) log(`- ${x.workoutType} ${x.startDate.slice(0, 16)} (${Math.round(x.duration / 60)} min)`);
+    log("BPM pendant les 4 dernières séances Nogro :");
+    for (const h of state.history.slice(-4)) {
+      const t0 = new Date(h.startedAt);
+      const t1 = new Date(t0.getTime() + (Number(h.durationMin) || 60) * 60000);
+      const r = await H.readSamples({ dataType: "heartRate", startDate: t0.toISOString(), endDate: t1.toISOString(), limit: 20000 });
+      const v = r.samples.map((q) => q.value);
+      const stat = v.length ? `${v.length} mesures, min ${Math.min(...v)}, moy ${Math.round(v.reduce((m, n) => m + n, 0) / v.length)}, max ${Math.max(...v)}` : "aucune mesure";
+      log(`- ${h.startedAt.slice(0, 16)} (${h.durationMin} min) ${h.name}: ${stat}`);
+    }
+    const hr = await H.readSamples({ dataType: "heartRate", startDate: new Date(end.getTime() - 24 * 3600 * 1000).toISOString(), endDate: end.toISOString(), limit: 5 });
+    log(`BPM (24 h, 5 mesures) : ${JSON.stringify(hr.samples)}`);
+  } catch (err) {
+    log(`Erreur : ${err.message || err}`);
+  }
+}
+
 function viewSettings() {
   const p = state.profile;
   const field = (name, label, placeholder, area = false) =>
@@ -2153,6 +2201,16 @@ function viewSettings() {
       <button type="submit" class="primary block">Enregistrer & synchroniser</button>
       <p id="sync-status" class="muted">${esc(syncStatusText())}</p>
     </form>
+    ${
+      healthPlugin()
+        ? `<div class="card">
+            <h2>Santé (Health Connect)</h2>
+            <p class="muted">Test de lecture du poids, de la graisse, des BPM et des séances venant de Samsung Health. Rien n'est enregistré.</p>
+            <button class="block" data-action="health-test">Tester Health Connect</button>
+            <pre id="health-out" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>
+          </div>`
+        : ""
+    }
     <div class="card">
       <h2>Sauvegarde manuelle</h2>
       <p class="muted">Export JSON sans le token. La séance en cours n'est jamais synchronisée.</p>
@@ -2336,6 +2394,8 @@ document.addEventListener("click", async (ev) => {
       save();
       return render();
     }
+    case "health-test":
+      return healthTest($("#health-out"));
     case "rpe-help":
       return showRpeHelp();
     case "rpe-close":

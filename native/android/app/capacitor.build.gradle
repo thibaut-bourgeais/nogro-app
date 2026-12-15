@@ -8,7 +8,7 @@ android {
 }
 
 dependencies {
-
+    implementation project(':capgo-capacitor-health')
 
 }
 
