@@ -1,0 +1,72 @@
+# Nogro : notes pour les agents et pour moi
+
+Carnet d'entraînement et de nutrition (PWA) dont le coach est un LLM. Ce fichier garde la direction du projet, l'état des lieux et les idées. À relire avant de travailler, à mettre à jour après.
+
+## Direction générale
+
+- **L'IA au centre, l'utilisateur au minimum d'effort.** Chaque saisie manuelle pénible doit devenir une photo, un tap ou rien du tout.
+- **Le coach tourne seul chaque soir** (~21 h) et écrit dans le dépôt de données. L'app est surtout un terminal de saisie et d'affichage.
+- **Simple et sans build** : HTML/CSS/JS vanilla, aucune dépendance, aucune étape de compilation. À conserver tant que possible, y compris dans l'enveloppe Android.
+- **Données privées dans un dépôt privé**, code public. Aucune donnée personnelle dans `nogro-app`.
+- Utilisateur unique, interface en français, commentaires de code en anglais, commits en Conventional Commits.
+
+## Architecture
+
+- `nogro-app` (public, GitHub Pages) : `index.html`, `app.js` (~2500 lignes), `style.css`, `sw.js`.
+  - Données dans `localStorage` (`nogro.v1`), synchro GitHub dans `nogro.sync` (hors sauvegarde), photos dans `nogro.photos` (miniatures, plus l'image complète tant qu'elle n'est pas envoyée).
+  - Synchro : un seul fichier `nogro-data.json` via l'API Contents. Fusion : séances et mesures en union par id (tombstones dans `deleted`), `mealLog` en union par id (une entrée avec `est` gagne), profil/plan/repas/questionnaire du côté le plus récent (`updatedAt`).
+- `nogro-data` (privé) : `nogro-data.json` et `photos/AAAA-MM-JJ/<id>.jpg`.
+- **Contrat de données du coach du soir** : voir `README.md`, section « Evening coach run ».
+- Pas de tests automatisés. Vérifier à la main avec `python -m http.server`, en désinscrivant le service worker si besoin.
+
+## Exploitation
+
+- **Déployer** : pousser sur `main`, GitHub Pages publie. **Incrémenter `CACHE` dans `sw.js`** à chaque déploiement, sinon les téléphones gardent l'ancienne version.
+- **Coach du soir (cloud)** : tâche planifiée claude.ai « Nogro : coach du soir (21 h) », visible dans la section « Scheduled » de claude.ai/code/routines, `CRON_TZ=Europe/Paris 0 21 * * *`, modèle Sonnet 5.5, dépôt `nogro-data`, pousse directement sur `main` (testé le 2026-12-15, commit `87bd914`). Le prompt contient les règles de repas de l'utilisateur (issues du questionnaire) : le mettre à jour si le questionnaire change.
+- Une ancienne tâche locale `nogro-coach-soir` existe, **en pause** (doublon de la tâche cloud). Ne pas la réactiver sans désactiver l'autre.
+- Le coach consomme le quota de l'abonnement Pro. Pas d'accès API facturable pour l'instant.
+
+## État
+
+Fait :
+- Séances (plan, séries, repos, chronomètre, RPE), historique, calendrier, radar de volume musculaire, PR, revue hebdomadaire, fiches d'exercices (free-exercise-db), mesures corporelles.
+- Boucle coach par copier-coller (rapport de séance, import du plan).
+- Synchro GitHub (repo privé).
+- Idées de repas par copier-coller, favoris, liste de courses.
+- Questionnaire repas (16 questions) qui alimente `food` ; journal de repas par photos envoyées dans le dépôt ; analyse et commentaire du jour par la tâche de 21 h.
+
+## À faire (par priorité)
+
+1. **Valider la boucle du soir avec de vraies photos** : précision des estimations, ton des commentaires, conflits d'écriture entre l'app et le coach (règle `updatedAt`). Ajuster le prompt de la tâche.
+2. **Enveloppe Android avec Capacitor** : garder `app.js`, ajouter un plugin Health Connect.
+   - Lire poids, fréquence cardiaque et séances venant de Samsung Health / montre (Health Connect), après synchro, pas en direct.
+   - Pas d'API cloud Samsung Health publique, donc passer par Health Connect.
+   - Vérifier : droits Health Connect nécessaires, mode de distribution (APK perso suffit), stockage du token GitHub (utiliser le stockage sécurisé natif).
+3. **Corriger une estimation** depuis l'app (kcal/protéines, type de repas) et retour au coach ; suppression de la photo aussi dans le dépôt.
+4. **Afficher le commentaire du coach sur l'Accueil** (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
+5. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
+
+## Idées (non décidées)
+
+- BPM en direct pendant la séance via une app Wear OS dédiée (gros chantier, gain faible face à la synchro après coup).
+- Notification quand le coach a fini (notifications locales Capacitor).
+- Bouton « analyser maintenant » (nécessite une clé API et un petit proxy pour ne pas stocker la clé sur le téléphone).
+- Code-barres pour les aliments emballés.
+- Rappel de la pesée du matin et de la semaine type.
+- Widget Android avec le plan du jour.
+- Graphiques d'apport (kcal/protéines par jour) à côté de la courbe de poids.
+
+## Points de vigilance
+
+- Le token GitHub est sur le téléphone avec droit d'écriture sur `nogro-data` : fine-grained, un seul dépôt.
+- `localStorage` limité (~5 Mo) : les images complètes ne restent que jusqu'à l'envoi.
+- Un coach cloud qui écrit pendant que l'app écrit : toujours relire avant d'écrire, ne jamais `--force`, ne jamais supprimer d'entrées de `history`, `measurements`, `mealLog`.
+- Les estimations de macros par photo sont approximatives : ne pas en tirer de conclusion sur un seul jour.
+- Santé : le coach ne remplace pas un avis médical ; les alertes de santé vivent dans `coachMemory` (dépôt privé), jamais ici.
+- Ce dépôt est public : n'y mettre aucune donnée personnelle (santé, poids, goûts détaillés, identifiants).
+
+## Décisions prises
+
+- Boucle coach via le dépôt plutôt que via l'API : gratuit avec l'abonnement Pro, pas de clé sur le téléphone.
+- Tâche cloud plutôt que locale ou Raspberry Pi : tourne sans le PC ; un Pi resterait une option si le cloud devenait peu fiable.
+- Capacitor plutôt qu'une app Android native réécrite : on réutilise tout le code existant.
