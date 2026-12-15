@@ -2322,34 +2322,52 @@ function radarChart() {
     </div>`;
 }
 
+function histRow(h) {
+  const d = new Date(h.startedAt);
+  const tons = h.exercises.reduce((t, e) => t + (e.sets || []).reduce((u, x) => u + (Number(x.kg) || 0) * (Number(x.reps) || 0), 0), 0);
+  const meta = [`${h.exercises.length} exercice${h.exercises.length > 1 ? "s" : ""}`, h.durationMin ? `${h.durationMin} min` : "", tons >= 100 ? `${(Math.round(tons / 100) / 10).toString().replace(".", ",")} t` : ""].filter(Boolean).join(" · ");
+  return `<button class="hist-row" data-action="go" data-view="session" data-id="${h.id}">
+    <span class="hdate"><b>${String(d.getDate()).padStart(2, "0")}</b><small>${d.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "")}</small></span>
+    <span class="grow"><strong>${esc(h.name)}</strong><small>${meta}</small></span>
+    <span class="muted">›</span>
+  </button>`;
+}
+
+// Sessions grouped by week (Monday start), newest first.
+function historyList() {
+  const items = [...state.history].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  if (!items.length) return `<p class="muted">Aucune séance.</p>`;
+  const today = localDay(new Date());
+  const monday = (iso) => {
+    const dt = new Date(localDay(iso) + "T12:00:00");
+    dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
+    return localDay(dt);
+  };
+  const thisWeek = monday(today);
+  const lastWeek = addDays(thisWeek, -7);
+  const out = [];
+  let cur = null;
+  for (const h of items) {
+    const w = monday(h.startedAt);
+    if (w !== cur) {
+      cur = w;
+      const label = w === thisWeek ? "Cette semaine" : w === lastWeek ? "Semaine dernière" : `Semaine du ${fmtDate(w)}`;
+      out.push(`<div class="eyebrow" style="margin:12px 0 6px">${label}</div>`);
+    }
+    out.push(histRow(h));
+  }
+  return out.join("");
+}
+
 function viewHistory() {
-  const items = [...state.history].reverse();
+  const modes = [["list", "Liste"], ["calendar", "Calendrier"], ["volume", "Volume"]];
+  const mode = modes.some(([k]) => k === historyMode) ? historyMode : "list";
   return `
     <div class="eyebrow">${state.history.length} séances</div>
-    <h1 class="lead">Historique</h1>
-    ${state.history.length ? radarChart() : ""}
-    ${autoCoach() ? "" : `<button class="primary block" style="margin:0 0 14px" data-action="go" data-view="report" data-id="weekly">Bilan de la semaine pour le coach</button>`}
-    <div class="spread" style="margin-bottom:10px">
-      <h2 style="margin:0">Séances</h2>
-      <span class="seg">
-        <button class="small ${historyMode === "list" ? "on" : ""}" data-action="hist-mode" data-mode="list">Liste</button>
-        <button class="small ${historyMode === "calendar" ? "on" : ""}" data-action="hist-mode" data-mode="calendar">Calendrier</button>
-      </span>
-    </div>
-    ${historyMode === "calendar" ? calendarView() : ""}
-    ${
-      historyMode === "calendar" ? "" : items.length
-        ? items
-            .map(
-              (h) => `
-      <button class="list-item" data-action="go" data-view="session" data-id="${h.id}">
-        <div class="spread"><strong>${esc(h.name)}</strong><span class="muted">${fmtDate(h.startedAt)}</span></div>
-        <div class="muted">${h.exercises.map((e) => esc(e.name)).join(" · ")}</div>
-      </button>`
-            )
-            .join("")
-        : `<p class="muted">Aucune séance.</p>`
-    }`;
+    <h1 class="lead" style="margin-bottom:10px">Historique</h1>
+    <div class="tabs3">${modes.map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-action="hist-mode" data-mode="${k}">${l}</button>`).join("")}</div>
+    ${mode === "list" && !autoCoach() ? `<button class="block" style="margin:0 0 6px" data-action="go" data-view="report" data-id="weekly">Bilan de la semaine pour le coach</button>` : ""}
+    ${mode === "calendar" ? calendarView() : mode === "volume" ? (state.history.length ? radarChart() : `<p class="muted">Le volume apparaît après ta première séance.</p>`) : historyList()}`;
 }
 
 function viewSession(id) {
