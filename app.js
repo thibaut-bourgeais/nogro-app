@@ -297,6 +297,7 @@ function lastPerf(name) {
 
 function go(v, arg = null) {
   wkSheet = null;
+  bodySheet = false;
   view = v;
   viewArg = arg;
   render();
@@ -1294,19 +1295,20 @@ function chartHover(ev) {
   tip.style.top = `${p.y * scale}px`;
 }
 
+let bodySheet = false;
 function viewBody() {
   const ms = [...state.measurements].reverse();
   const today = isoDay(new Date().toISOString());
   const last = state.measurements.at(-1);
-  return `
-    <div class="eyebrow">Suivi</div>
-    <h1 class="lead">Corps</h1>
-    <div class="card">
-      <div class="spread"><h2>Poids</h2><span class="muted">${esc(deltaSince("weightKg", " kg"))}</span></div>
-      ${weightChart()}
-    </div>
-    ${nutritionWeek()}
-    <form data-form="measure" class="card">
+  const stat = (label, key, unit, dUnit) => {
+    const latest = [...state.measurements].reverse().find((m) => typeof m[key] === "number");
+    const d = deltaSince(key, dUnit).replace(" depuis le ", " depuis ");
+    return `<div class="mini"><div class="label">${label}</div><div class="value">${latest ? esc(latest[key]) : "—"}<span class="unit"> ${unit}</span></div><div class="delta">${d || "&nbsp;"}</div></div>`;
+  };
+  const sheet = bodySheet
+    ? `<button class="sheet-bg" data-action="body-sheet" aria-label="Fermer"></button>
+    <form data-form="measure" class="sheet-panel">
+      <div class="grab"></div>
       <h2>Nouvelle mesure</h2>
       <div class="row">
         <div><label>Date</label><input name="date" type="date" value="${today}"></div>
@@ -1314,24 +1316,38 @@ function viewBody() {
       </div>
       <div class="row">
         <div><label>Masse grasse (%)</label><input name="fatPct" inputmode="decimal"></div>
-        <div><label>Muscle squelettique (kg)</label><input name="muscleKg" inputmode="decimal"></div>
+        <div><label>Muscle (kg)</label><input name="muscleKg" inputmode="decimal"></div>
       </div>
       <div class="row">
         <div><label>Métabolisme (kcal)</label><input name="bmrKcal" inputmode="numeric"></div>
         <div><label>Note</label><input name="note" placeholder="à jeun, matin…"></div>
       </div>
       <button type="submit" class="primary block">Ajouter</button>
-    </form>
+    </form>`
+    : "";
+  return `
+    <div class="eyebrow">Suivi</div>
+    <h1 class="lead">Corps</h1>
+    <div class="minis two">${stat("Poids", "weightKg", "kg", " kg")}${stat("Masse grasse", "fatPct", "%", " pt")}</div>
+    <div class="card">
+      <div class="eyebrow">Poids</div>
+      ${weightChart()}
+    </div>
+    ${nutritionWeek()}
+    <button class="primary block" style="margin:0 0 10px" data-action="body-sheet">+ Ajouter une mesure</button>
+    ${ms.length ? `<div class="eyebrow" style="margin:6px 0">Historique</div>` : ""}
     ${ms
       .map(
         (m) => `
-      <div class="card">
-        <div class="spread"><strong>${new Date(m.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}</strong>
-          <button class="small danger" data-action="del-measure" data-id="${m.id}">✕</button></div>
-        <p class="muted">${esc(fmtMeasure(m).replace(/^- [\d-]+ : /, ""))}</p>
+      <div class="meas-row">
+        <div class="grow"><strong>${new Date(m.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}</strong>
+          <small>${esc(fmtMeasure(m).replace(/^- [\d-]+ : /, "").replace(/^[\d.,]+ kg, ?/, ""))}</small></div>
+        <b>${m.weightKg !== "" ? esc(m.weightKg) + " kg" : ""}</b>
+        <button class="small danger" data-action="del-measure" data-id="${m.id}" aria-label="Supprimer">✕</button>
       </div>`
       )
-      .join("")}`;
+      .join("")}
+    ${sheet}`;
 }
 
 // ---------- exercise database (free-exercise-db, public domain) ----------
@@ -2565,38 +2581,53 @@ async function healthTest(out) {
   }
 }
 
+let profOpen = new Set();
+function profSec(key, title, sub, inner) {
+  return `<details class="card acc" data-sec="${key}" ${profOpen.has(key) ? "open" : ""}><summary><span class="grow"><b>${title}</b><small>${sub}</small></span><span class="chev">›</span></summary><div class="acc-body">${inner}</div></details>`;
+}
+
 function viewSettings() {
   const p = state.profile;
+  const F = 'form="profile-form"';
   const field = (name, label, placeholder, area = false) =>
     `<label>${label}</label>` +
     (area
-      ? `<textarea name="${name}" placeholder="${placeholder}">${esc(p[name])}</textarea>`
-      : `<input name="${name}" placeholder="${placeholder}" value="${esc(p[name])}">`);
-  return `
-    <div class="eyebrow">Envoyé au coach dans chaque compte rendu</div>
-    <h1 class="lead">Profil</h1>
-    <form data-form="profile" class="card">
+      ? `<textarea ${F} name="${name}" placeholder="${placeholder}">${esc(p[name])}</textarea>`
+      : `<input ${F} name="${name}" placeholder="${placeholder}" value="${esc(p[name])}">`);
+  const save = `<button type="submit" ${F} class="primary block">Enregistrer</button>`;
+  const profil = `
       ${field("goals", "Objectifs", "Ex. prise de force, hypertrophie haut du corps", true)}
       ${field("level", "Niveau / expérience", "Ex. 3 ans de muscu, DC 90 kg")}
       ${field("schedule", "Fréquence", "Ex. 4 séances / semaine, 1 h max")}
       ${field("equipment", "Matériel", "Ex. salle complète")}
       ${field("constraints", "Contraintes / blessures", "Ex. épaule gauche fragile", true)}
       ${field("heightCm", "Taille (cm)", "180")}
+      ${save}`;
+  const coach = `
       <label>IA coach</label>
-      <select name="coach">${Object.entries(COACHES)
+      <select ${F} name="coach">${Object.entries(COACHES)
         .map(([k, c]) => `<option value="${k}" ${k === (p.coach || "claude") ? "selected" : ""}>${c.label}</option>`)
         .join("")}</select>
+      <label>Mémoire long terme du coach (un point par ligne)</label>
+      <textarea ${F} name="coachMemory" style="min-height:160px" placeholder="Mise à jour par le coach à chaque import de plan">${esc(state.coachMemory.join("\n"))}</textarea>
+      ${save}
+      <h2 style="margin-top:18px">Coach automatique</h2>
+
+      <p class="muted">Tes séances et tes repas sont envoyés au dépôt de données par la synchro, et le coach de 21 h les analyse et prépare la suite. Plus de copier-coller : les boutons « compte rendu », « importer un plan » et « nouvelles idées » disparaissent.</p>
+      ${
+        syncEnabled()
+          ? `<p class="note">${autoCoach() ? "Option activée : les boutons de copier-coller sont retirés." : "Option désactivée : tu gardes le copier-coller."}</p><button class="${autoCoach() ? "" : "primary "}block" data-action="auto-toggle">${autoCoach() ? "Revenir au copier-coller" : "Envoyer mes comptes rendus au coach du soir"}</button>`
+          : `<p class="note">Configure d'abord la synchro GitHub (section « Synchro et santé ») : sans elle, rien n'arrive au coach.</p>`
+      }
+    `;
+  const app = `
       <label>Bips (fin de repos, chrono)</label>
-      <select name="sound">
+      <select ${F} name="sound">
         <option value="on" ${p.sound !== "off" ? "selected" : ""}>Activés</option>
         <option value="off" ${p.sound === "off" ? "selected" : ""}>Désactivés</option>
       </select>
-      <label>Mémoire long terme du coach (un point par ligne)</label>
-      <textarea name="coachMemory" style="min-height:160px" placeholder="Mise à jour par le coach à chaque import de plan">${esc(state.coachMemory.join("\n"))}</textarea>
-      <button type="submit" class="primary block">Enregistrer</button>
-    </form>
-    <form data-form="sync" class="card">
-      <h2>Synchro GitHub</h2>
+      ${save}`;
+  const syncHtml = `    <form data-form="sync">
       <p class="muted">Copie les séances, le profil et le plan dans un repo <strong>privé</strong> après chaque changement.
         Token : GitHub → Settings → Developer settings → Fine-grained tokens. Accès au seul repo de données,
         permission <em>Contents : Read and write</em>.</p>
@@ -2611,19 +2642,9 @@ function viewSettings() {
       <button type="submit" class="primary block">Enregistrer & synchroniser</button>
       <p id="sync-status" class="muted">${esc(syncStatusText())}</p>
     </form>
-    <div class="card">
-      <h2>Coach automatique</h2>
-      <p class="muted">Tes séances et tes repas sont envoyés au dépôt de données par la synchro, et le coach de 21 h les analyse et prépare la suite. Plus de copier-coller : les boutons « compte rendu », « importer un plan » et « nouvelles idées » disparaissent.</p>
-      ${
-        syncEnabled()
-          ? `<p class="note">${autoCoach() ? "Option activée : les boutons de copier-coller sont retirés." : "Option désactivée : tu gardes le copier-coller."}</p><button class="${autoCoach() ? "" : "primary "}block" data-action="auto-toggle">${autoCoach() ? "Revenir au copier-coller" : "Envoyer mes comptes rendus au coach du soir"}</button>`
-          : `<p class="note">Configure d'abord la synchro GitHub ci-dessus : sans elle, rien n'arrive au coach.</p>`
-      }
-    </div>
-    ${
-      healthPlugin()
-        ? `<div class="card">
-            <h2>Santé (Health Connect)</h2>
+`;
+  const healthHtml = `
+            
             <p class="muted">Importe automatiquement ton poids et ta masse grasse (Samsung Health), et résume pour le coach tes BPM pendant chaque séance (moyenne, maximum, temps par tranche). Lecture seule.</p>
             ${
               healthOn()
@@ -2632,17 +2653,26 @@ function viewSettings() {
             }
             <button class="block" data-action="health-test">Tester la lecture (détails)</button>
             <pre id="health-out" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>
-          </div>`
-        : ""
-    }
-    <div class="card">
-      <h2>Sauvegarde manuelle</h2>
+          `;
+  const backupHtml = `    <div>
       <p class="muted">Export JSON sans le token. La séance en cours n'est jamais synchronisée.</p>
       <button class="block" data-action="export">Exporter (JSON)</button>
       <label class="btn block" style="color:var(--text);font-size:16px;margin-top:8px">Importer une sauvegarde
         <input type="file" accept="application/json,.json" data-action="import-backup" hidden>
       </label>
     </div>`;
+  const syncOk = syncEnabled();
+  const hp = healthPlugin();
+  const syncSub = `GitHub : ${syncOk ? "connecté" : "non configuré"}${hp ? ` · Health Connect : ${healthOn() ? "actif" : "inactif"}` : ""}`;
+  return `
+    <div class="eyebrow">Envoyé au coach dans chaque compte rendu</div>
+    <h1 class="lead" style="margin-bottom:10px">Profil</h1>
+    <form id="profile-form" data-form="profile"></form>
+    ${profSec("profil", "Mon profil", "Objectifs, niveau, matériel, contraintes", profil)}
+    ${profSec("coach", "Coach", `Coach automatique : ${autoCoach() ? "activé" : "désactivé"} · IA · mémoire`, coach)}
+    ${profSec("sync", "Synchro et santé", syncSub, `<h2>Synchro GitHub</h2>${syncHtml}${hp ? `<h2 style="margin-top:18px">Santé (Health Connect)</h2>${healthHtml}` : ""}`)}
+    ${profSec("backup", "Sauvegarde", "Exporter ou importer un fichier", backupHtml)}
+    ${profSec("app", "Application", "Bips de repos", app)}`;
 }
 
 function render() {
@@ -2771,6 +2801,11 @@ document.addEventListener("click", async (ev) => {
       return render();
     case "wk-menu":
       wkSheet = "menu";
+      return render();
+    case "prof-noop":
+      return;
+    case "body-sheet":
+      bodySheet = !bodySheet;
       return render();
     case "wk-close":
       wkSheet = null;
@@ -3059,6 +3094,7 @@ document.addEventListener("submit", (ev) => {
       if (m.weightKg === "" && m.fatPct === "" && m.muscleKg === "") return;
       state.measurements.push(m);
       state.measurements.sort((a, b) => a.date.localeCompare(b.date));
+      bodySheet = false;
       save();
       return render();
     }
@@ -3087,3 +3123,13 @@ render();
 runSync();
 healthRefresh();
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && healthRefresh());
+
+// Remember which Profil sections are open across re-renders.
+document.addEventListener(
+  "toggle",
+  (ev) => {
+    const d = ev.target;
+    if (d?.matches?.("details.acc[data-sec]")) d.open ? profOpen.add(d.dataset.sec) : profOpen.delete(d.dataset.sec);
+  },
+  true
+);
