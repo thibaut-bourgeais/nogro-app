@@ -10,7 +10,7 @@ const MEASURES_IN_REPORT = 6;
 // Sync config (incl. token) is kept apart so it never ends up in a backup export.
 const SYNC_KEY = "nogro.sync";
 const SYNC_DEBOUNCE_MS = 2000;
-const SYNC_STALE_MS = 5 * 60 * 1000;
+const SYNC_STALE_MS = 60 * 1000; // pull when the app comes back to the front, so the coach's evening changes arrive before any local edit
 
 const defaultState = () => ({
   profile: { goals: "", level: "", constraints: "", schedule: "", equipment: "", heightCm: "", coach: "claude", sound: "on" },
@@ -28,10 +28,17 @@ const defaultState = () => ({
   plan: null, // next session prescribed by the coach
   active: null, // session in progress (local only, not synced)
   updatedAt: 0, // epoch ms of the last change to synced data
+  sectionAt: {}, // per-section epoch ms (see SECTIONS): the newer side wins section by section when merging
 });
 
 let state = load();
 let lastCore = JSON.stringify(core(state));
+
+// Sections that one side replaces as a whole on merge. Each has its own date so a change to one
+// (say the coach's new plan) is never overwritten by an unrelated change to another on the phone.
+const SECTIONS = ["profile", "coachMemory", "plan", "food", "meals", "shopping", "foodProfile"];
+for (const k of SECTIONS) if (state.sectionAt[k] === undefined) state.sectionAt[k] = state.updatedAt || 0;
+const sectionHash = Object.fromEntries(SECTIONS.map((k) => [k, JSON.stringify(state[k])]));
 let sync = loadSync();
 let view = state.active ? "workout" : "home";
 let viewArg = null;
@@ -51,7 +58,7 @@ const shopItems = (list) =>
 
 function normalize(s) {
   const d = defaultState();
-  return { ...d, ...s, shopping: shopItems(s.shopping), profile: { ...d.profile, ...s.profile }, food: { ...d.food, ...s.food }, foodProfile: { ...d.foodProfile, ...s.foodProfile } };
+  return { ...d, ...s, sectionAt: { ...(s.sectionAt || {}) }, shopping: shopItems(s.shopping), profile: { ...d.profile, ...s.profile }, food: { ...d.food, ...s.food }, foodProfile: { ...d.foodProfile, ...s.foodProfile } };
 }
 
 function load() {
@@ -86,7 +93,16 @@ function save() {
   const snap = JSON.stringify(core(state));
   if (snap !== lastCore) {
     lastCore = snap;
-    state.updatedAt = Date.now();
+    const now = Date.now();
+    state.updatedAt = now;
+    // Date only the sections whose content really changed.
+    for (const k of SECTIONS) {
+      const h = JSON.stringify(state[k]);
+      if (h !== sectionHash[k]) {
+        sectionHash[k] = h;
+        state.sectionAt[k] = now;
+      }
+    }
     scheduleSync();
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -642,7 +658,8 @@ async function fetchRemote() {
     if (!raw.ok) throw new Error(await ghError(raw));
     text = await raw.text();
   }
-  return { sha: meta.sha, data: normalize(JSON.parse(text)) };
+  const parsed = JSON.parse(text);
+  return { sha: meta.sha, data: { ...normalize(parsed), noSectionDates: !parsed.sectionAt } };
 }
 
 function mergeRemote(remote) {
@@ -665,18 +682,20 @@ function mergeRemote(remote) {
   state.mealLog = [...log.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   state.dayNotes = { ...state.dayNotes, ...remote.dayNotes };
   const remoteNewer = remote.updatedAt > state.updatedAt;
+  // Per section: the side with the newer date wins. A remote file with no section dates (written before
+  // this existed) counts as one date for everything. Equal dates keep the local copy.
+  const rAt = remote.sectionAt || {};
+  for (const k of SECTIONS) {
+    const at = Number(remote.noSectionDates ? remote.updatedAt : rAt[k]) || 0;
+    if (at > (state.sectionAt[k] || 0)) {
+      state[k] = remote[k];
+      state.sectionAt[k] = at;
+      sectionHash[k] = JSON.stringify(state[k]);
+    }
+  }
   state.exerciseLinks = remoteNewer
     ? { ...state.exerciseLinks, ...remote.exerciseLinks }
     : { ...remote.exerciseLinks, ...state.exerciseLinks };
-  if (remoteNewer) {
-    state.profile = remote.profile;
-    state.coachMemory = remote.coachMemory;
-    state.plan = remote.plan;
-    state.food = remote.food;
-    state.meals = remote.meals;
-    state.shopping = shopItems(remote.shopping);
-    state.foodProfile = remote.foodProfile;
-  }
   save();
   // Do not re-render under the user's fingers during a workout.
   if (view !== "workout" && view !== "finish") render();
@@ -708,7 +727,7 @@ async function runSync(retry = true) {
     if (!data || JSON.stringify(core(data)) !== JSON.stringify(core(state))) {
       const res = await gh("PUT", {
         message: `chore(data): sync ${new Date().toISOString()}`,
-        content: b64encode(JSON.stringify({ version: 1, updatedAt: state.updatedAt, ...core(state) }, null, 1)),
+        content: b64encode(JSON.stringify({ version: 1, updatedAt: state.updatedAt, sectionAt: state.sectionAt, ...core(state) }, null, 1)),
         ...(sha ? { sha } : {}),
       });
       if ((res.status === 409 || res.status === 422) && retry) {

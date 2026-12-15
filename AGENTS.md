@@ -50,7 +50,7 @@ Fait :
    - Outils sur le PC de dev : Node.js LTS, JDK 21, SDK Android en ligne de commande (pas d'IDE) ; distribution par APK perso suffit. Procédure dans `native/README.md`. L'app native a son propre stockage : il faut y reconfigurer la synchro GitHub.
 3. ~~Corriger une estimation depuis l'app~~ : abandonné (le coach estime mieux que l'utilisateur, la correction n'est pas utile).
 4. ~~Commentaire du coach sur l'Accueil et résumé nutrition 7 jours dans Corps~~ : fait le 2026-12-15 (à valider sur le téléphone) (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
-5. **Fiabiliser la fusion** : donner à chaque section (plan, repas, courses, profil) sa propre date de mise à jour. Aujourd'hui un seul `updatedAt` global : un appareil qui modifie une donnée après le passage du coach peut écraser ses repas et sa liste de courses.
+5. ~~Fiabiliser la fusion~~ : fait le 2026-12-15 (dates par section, voir plus bas).
 6. ~~Liste de courses~~ : ajout manuel fait (onglet Courses) ; le coach conserve désormais toutes les lignes. (Le coach peut écrire des chaînes simples ou `{text, done}` : les deux sont acceptés.)
 7. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
 
@@ -59,6 +59,12 @@ Fait :
 - Accueil : après une séance du plan faite aujourd'hui, la tuile « Séance » devient « Séance faite » (le coach prépare la suite à 21 h).
 - Rappel du soir : notification locale quotidienne à 21 h 20 (Profil, Application, Android seulement), plugin `@capacitor/local-notifications`.
 - Code-barres : bouton « Scan » du Journal. Plugin `@capacitor-mlkit/barcode-scanning` (module Google, installé au premier scan), recherche Open Food Facts (seul le numéro est envoyé), quantité en grammes, ajout au journal avec `est` déjà rempli (le coach n'analyse que les entrées sans `est`). Saisie manuelle du numéro possible, y compris dans un navigateur.
+
+## Fusion par section (2026-12-15)
+
+- Chaque section remplacée en bloc (`profile`, `coachMemory`, `plan`, `food`, `meals`, `shopping`, `foodProfile`) a sa date dans `sectionAt` (ms epoch) dans `nogro-data.json`. À la fusion, la date la plus récente gagne section par section ; un fichier ancien sans `sectionAt` compte comme une seule date pour tout (`updatedAt`). Égalité : la version locale gagne.
+- Le coach du soir doit mettre à jour `sectionAt[<section>]` pour chaque section qu'il modifie (et seulement celles-là), sinon l'app ignore ses changements. Son prompt le dit (étape 6).
+- L'app récupère les données au retour au premier plan si la dernière synchro a plus d'1 minute.
 
 ## Idées (non décidées)
 
