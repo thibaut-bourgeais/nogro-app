@@ -2528,7 +2528,10 @@ document.addEventListener("submit", (ev) => {
   }
 });
 
-if ("serviceWorker" in navigator) {
+// The Android shell (Capacitor) ships its files, so only a normal browser needs the service worker.
+const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
+
+if ("serviceWorker" in navigator && !isNative) {
   // Reload once when a new deploy takes control, so the phone never runs a stale version.
   const hadController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener("controllerchange", () => hadController && location.reload());

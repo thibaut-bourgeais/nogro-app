@@ -1,0 +1,17 @@
+{
+  "name": "nogro-native",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Capacitor Android shell for the Nogro PWA. The web app lives at the repo root; this folder only wraps it.",
+  "type": "module",
+  "scripts": {
+    "web": "node scripts/sync-web.mjs",
+    "sync": "node scripts/sync-web.mjs && cap sync android",
+    "open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0"
+  }
+}

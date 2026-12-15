@@ -1,0 +1,8 @@
+{
+  "appId": "app.nogro.coach",
+  "appName": "Nogro",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

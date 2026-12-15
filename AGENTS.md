@@ -39,9 +39,11 @@ Fait :
 
 1. **Valider la boucle du soir avec de vraies photos** : précision des estimations, ton des commentaires, conflits d'écriture entre l'app et le coach (règle `updatedAt`). Ajuster le prompt de la tâche.
 2. **Enveloppe Android avec Capacitor** : garder `app.js`, ajouter un plugin Health Connect.
-   - Lire poids, fréquence cardiaque et séances venant de Samsung Health / montre (Health Connect), après synchro, pas en direct.
-   - Pas d'API cloud Samsung Health publique, donc passer par Health Connect.
-   - Vérifier : droits Health Connect nécessaires, mode de distribution (APK perso suffit), stockage du token GitHub (utiliser le stockage sécurisé natif).
+   - **Règle absolue : la PWA reste compatible navigateur** tant que l'enveloppe Android n'est pas validée sur téléphone, et même après : tout appel natif passe par une couche qui retombe proprement (sans erreur) dans un navigateur ordinaire. Les fichiers de la racine restent la source unique ; le projet Capacitor vit dans `native/` et en copie les fichiers (aucune duplication à maintenir).
+   - Étape 1 (en cours) : enveloppe seule, identique à la PWA, APK installé sur le téléphone. Aucun changement fonctionnel.
+   - Étape 2 : plugin Health Connect (poids, fréquence cardiaque, séances), lecture après synchro, pas en direct. Pas d'API cloud Samsung Health publique, donc passer par Health Connect. À vérifier : plugin maintenu et compatible avec la version de Capacitor, ce que la montre y écrit réellement, droits demandés, stockage sécurisé du token GitHub.
+   - Étape 3 : poids automatique dans Corps, BPM dans le rapport de séance, lecture par le coach du soir.
+   - Outils : Node.js LTS, JDK 17+ et Android Studio (SDK) sur le PC de dev ; distribution par APK perso suffit.
 3. **Corriger une estimation** depuis l'app (kcal/protéines, type de repas) et retour au coach ; suppression de la photo aussi dans le dépôt.
 4. **Afficher le commentaire du coach sur l'Accueil** (bilan de la veille, conseil du jour) et un résumé nutrition hebdomadaire dans Corps.
 5. **Plus d'automatisation du côté sport** : le rapport de séance part tout seul vers le dépôt (déjà synchronisé), le coach du soir met à jour le plan ; supprimer le besoin du copier-coller dans le cas courant.
