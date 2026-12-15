@@ -274,3 +274,12 @@ details.meal[open] { background: rgba(74, 26, 8, 0.85); }
 .cal-cell.empty { background: none; }
 .cal-cell.has { background: var(--accent); color: var(--accent-ink); font-weight: 800; }
 .cal-cell.today { border-color: var(--text); }
+
+/* Food questionnaire + meal log */
+.bar { height: 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.25); margin: 8px 0 4px; overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.suggest.picked { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.logrow { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.logrow .thumb { width: 56px; height: 56px; border-radius: 10px; background: var(--card-solid); display: grid; place-items: center; flex: none; overflow: hidden; font-size: 22px; }
+.logrow .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.logrow .grow { flex: 1; min-width: 0; }

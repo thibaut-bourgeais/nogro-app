@@ -21,6 +21,9 @@ const defaultState = () => ({
   food: { likes: "", dislikes: "", allergies: "", cooking: "", other: "" }, // meal-idea preferences
   meals: [], // meal ideas from the LLM: { id, name, type, portions, kcal, protein, prepMin, batch, ingredients, steps, tips, fav }
   shopping: [], // { text, done }
+  foodProfile: { done: false, doneAt: "", answers: {} }, // questionnaire answers (see QUIZ)
+  mealLog: [], // photographed meals: { id, date, time, note, photo, uploaded, est? } ; est is filled by the evening coach run
+  dayNotes: {}, // "YYYY-MM-DD" -> coach comment on that day's nutrition
   deleted: [], // ids of deleted sessions, so a sync merge does not bring them back
   plan: null, // next session prescribed by the coach
   active: null, // session in progress (local only, not synced)
@@ -40,7 +43,7 @@ let wakeLock = null;
 
 function normalize(s) {
   const d = defaultState();
-  return { ...d, ...s, profile: { ...d.profile, ...s.profile }, food: { ...d.food, ...s.food } };
+  return { ...d, ...s, profile: { ...d.profile, ...s.profile }, food: { ...d.food, ...s.food }, foodProfile: { ...d.foodProfile, ...s.foodProfile } };
 }
 
 function load() {
@@ -63,6 +66,9 @@ function core(s) {
     food: s.food,
     meals: s.meals,
     shopping: s.shopping,
+    foodProfile: s.foodProfile,
+    mealLog: s.mealLog,
+    dayNotes: s.dayNotes,
     deleted: s.deleted,
     plan: s.plan,
   };
@@ -555,8 +561,8 @@ function b64decode(b64) {
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 }
 
-function gh(method, body, accept = "application/vnd.github+json") {
-  const path = sync.path.split("/").map(encodeURIComponent).join("/");
+function gh(method, body, accept = "application/vnd.github+json", filePath = sync.path) {
+  const path = filePath.split("/").map(encodeURIComponent).join("/");
   return fetch(`https://api.github.com/repos/${encodeURIComponent(sync.owner)}/${encodeURIComponent(sync.repo)}/contents/${path}`, {
     method,
     cache: "no-store",
@@ -608,6 +614,15 @@ function mergeRemote(remote) {
   state.history = union(remote.history, state.history, "startedAt");
   state.measurements = union(remote.measurements, state.measurements, "date");
   state.deleted = deleted;
+  // Meal log: union by id; an entry the coach has analysed (est) wins over a pending one.
+  const log = new Map();
+  for (const x of [...state.mealLog, ...remote.mealLog]) {
+    if (deleted.includes(x.id)) continue;
+    const cur = log.get(x.id);
+    if (!cur || x.est || !cur.est) log.set(x.id, cur && !x.est ? { ...x, uploaded: cur.uploaded || x.uploaded } : x);
+  }
+  state.mealLog = [...log.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  state.dayNotes = { ...state.dayNotes, ...remote.dayNotes };
   const remoteNewer = remote.updatedAt > state.updatedAt;
   state.exerciseLinks = remoteNewer
     ? { ...state.exerciseLinks, ...remote.exerciseLinks }
@@ -619,6 +634,7 @@ function mergeRemote(remote) {
     state.food = remote.food;
     state.meals = remote.meals;
     state.shopping = remote.shopping;
+    state.foodProfile = remote.foodProfile;
   }
   save();
   // Do not re-render under the user's fingers during a workout.
@@ -645,6 +661,7 @@ async function runSync(retry = true) {
   sync.status = "Synchro…";
   renderSyncStatus();
   try {
+    const photoErr = await uploadPhotos();
     const { sha, data } = await fetchRemote();
     if (data) mergeRemote(data);
     if (!data || JSON.stringify(core(data)) !== JSON.stringify(core(state))) {
@@ -661,7 +678,7 @@ async function runSync(retry = true) {
       if (!res.ok) throw new Error(await ghError(res));
     }
     sync.lastOk = Date.now();
-    sync.status = "";
+    sync.status = photoErr;
   } catch (err) {
     sync.status = navigator.onLine ? `Erreur : ${err.message}` : "Hors ligne : synchro en attente.";
   } finally {
@@ -673,6 +690,35 @@ async function runSync(retry = true) {
       scheduleSync(500);
     }
   }
+}
+
+// Meal photos go to the repo as separate files; the evening coach run reads them from there.
+async function uploadPhotos() {
+  let changed = false;
+  let failure = "";
+  for (const e of state.mealLog) {
+    const full = photoStore[e.id]?.full;
+    if (e.uploaded || !full) continue;
+    try {
+      const res = await gh("PUT", { message: `chore(data): photo ${e.id}`, content: full.split(",")[1] }, undefined, e.photo);
+      // 422 = the file already exists (an earlier upload went through).
+      if (res.ok || res.status === 422) {
+        e.uploaded = true;
+        delete photoStore[e.id].full;
+        changed = true;
+      } else {
+        throw new Error(await ghError(res));
+      }
+    } catch (err) {
+      if (!navigator.onLine) break;
+      failure = `Photo non envoyée : ${err.message}`;
+    }
+  }
+  if (changed) {
+    savePhotoStore();
+    save();
+  }
+  return failure;
 }
 
 function syncStatusText() {
@@ -1416,8 +1462,14 @@ function viewFood() {
   }).join("");
   const shop = state.shopping;
   return `
-    <div class="eyebrow">Idées repas, sans suivi</div>
+    <div class="eyebrow">Repas et idées</div>
     <h1 class="lead">Cuisine</h1>
+    ${viewMealLog()}
+    ${
+      state.foodProfile.done
+        ? `<button class="small" data-action="quiz-start" style="margin-bottom:10px">Refaire le questionnaire</button>`
+        : `<div class="card"><h2>Questionnaire de départ</h2><p class="muted">${QUIZ.length} questions courtes pour que le coach connaisse tes habitudes, tes goûts et tes contraintes.</p><button class="primary block" data-action="quiz-start">Commencer</button></div>`
+    }
     <button class="primary block" style="margin:0 0 6px" data-action="go" data-view="foodPrompt">Demander de nouvelles idées</button>
     ${groups || `<div class="card"><p class="muted">Aucune idée pour l'instant. Renseigne tes goûts et demande des idées au coach.</p></div>`}
     ${
@@ -1464,6 +1516,204 @@ function viewFoodPrompt() {
     <p class="muted">Les favoris ★ sont conservés quand tu importes de nouvelles idées.</p>`;
 }
 
+// ---------- food questionnaire ("grill-me"): one question at a time ----------
+
+const QUIZ = [
+  { id: "meals", q: "Combien de repas par jour, en vrai ?", type: "choice", options: ["2", "3", "3 + collations", "4 ou plus"] },
+  { id: "breakfast", q: "Le petit-déj, c'est comment ?", type: "choice", options: ["Je le saute", "Rapide / léger", "Copieux", "Ça dépend des jours"] },
+  { id: "lunch", q: "Le midi, tu manges où ?", type: "multi", options: ["Cantine", "Gamelle apportée", "Restaurant / snack", "À la maison", "Sur la route (déplacements)"] },
+  { id: "dinner", q: "Et le soir ?", type: "choice", options: ["Tard, après le travail ou la séance", "À heure fixe", "En famille / en couple", "Très variable"] },
+  { id: "time", q: "Combien de temps pour cuisiner en semaine ?", type: "choice", options: ["Moins de 15 min", "15 à 30 min", "30 à 45 min", "Plus, ça ne me dérange pas"] },
+  { id: "batch", q: "Batch cooking (préparer pour plusieurs jours) ?", type: "choice", options: ["Oui, volontiers", "Pourquoi pas", "Non, plutôt au jour le jour"] },
+  { id: "gear", q: "Quel matériel as-tu ?", type: "multi", options: ["Four", "Micro-ondes", "Airfryer", "Plaques", "Robot / blender", "Cuiseur à riz"] },
+  { id: "diet", q: "Un régime particulier ?", type: "choice", options: ["Non, je mange de tout", "Végétarien", "Sans porc", "Autre (précise)"] },
+  { id: "likes", q: "Tes aliments et plats préférés ?", type: "text", ph: "Poulet, riz, pâtes, œufs, fromage blanc…" },
+  { id: "dislikes", q: "Ce que tu n'aimes pas ou ne manges pas ?", type: "text", ph: "Poisson, champignons, poivrons…" },
+  { id: "allergies", q: "Allergies ou intolérances ?", type: "text", ph: "Aucune" },
+  { id: "sweets", q: "Sucreries et grignotage ?", type: "choice", options: ["Rarement", "Un petit plaisir par jour", "Souvent, c'est mon point faible", "Surtout quand je suis fatigué ou stressé"] },
+  { id: "drinks", q: "Que bois-tu au quotidien ?", type: "multi", options: ["Eau", "Café", "Thé", "Sodas / jus", "Alcool", "Boissons énergisantes"] },
+  { id: "budget", q: "Budget courses ?", type: "choice", options: ["Serré", "Raisonnable", "Peu de limite"] },
+  { id: "supps", q: "Compléments alimentaires ?", type: "text", ph: "Whey, créatine, rien…" },
+  { id: "pain", q: "Qu'est-ce qui t'embête le plus dans l'alimentation aujourd'hui ?", type: "text", ph: "Manque de temps, envie de sucre le soir, ne sais pas quoi manger…" },
+];
+const QUIZ_COOKING = [["time", "Temps en semaine"], ["batch", "Batch cooking"], ["gear", "Matériel"]];
+const QUIZ_OTHER = [
+  ["meals", "Repas par jour"], ["breakfast", "Petit-déj"], ["lunch", "Midi"], ["dinner", "Soir"], ["diet", "Régime"],
+  ["sweets", "Sucreries"], ["drinks", "Boissons"], ["budget", "Budget"], ["supps", "Compléments"], ["pain", "Ce qui l'embête"],
+];
+
+function quizText(id) {
+  const a = state.foodProfile.answers;
+  const base = Array.isArray(a[id]) ? a[id].join(", ") : a[id] || "";
+  return [base, a[`${id}_more`]].filter(Boolean).join(" — ");
+}
+
+const quizJoin = (list) => list.map(([id, label]) => quizText(id) && `${label} : ${quizText(id)}`).filter(Boolean).join(" ; ");
+
+// The answers feed the existing "Mes goûts" fields, so the meal prompt and the coach see them unchanged.
+function finishQuiz() {
+  const f = state.food;
+  state.food = {
+    likes: quizText("likes") || f.likes,
+    dislikes: quizText("dislikes") || f.dislikes,
+    allergies: quizText("allergies") || f.allergies,
+    cooking: quizJoin(QUIZ_COOKING),
+    other: quizJoin(QUIZ_OTHER),
+  };
+  state.foodProfile.done = true;
+  state.foodProfile.doneAt = new Date().toISOString();
+  save();
+  go("food");
+}
+
+function viewFoodQuiz() {
+  const i = Math.min(Math.max(viewArg?.i ?? 0, 0), QUIZ.length - 1);
+  const q = QUIZ[i];
+  const answers = state.foodProfile.answers;
+  const a = answers[q.id];
+  const picked = (o) => (q.type === "multi" ? (a || []).includes(o) : a === o);
+  const body =
+    q.type === "text"
+      ? `<textarea data-quiz="${q.id}" style="min-height:110px" placeholder="${esc(q.ph)}">${esc(a || "")}</textarea>`
+      : `<div class="suggest-list">${q.options
+          .map((o) => `<button type="button" class="suggest ${picked(o) ? "picked" : ""}" data-action="quiz-pick" data-o="${esc(o)}">${esc(o)}</button>`)
+          .join("")}</div>
+        <label>Précision (optionnel)</label>
+        <input data-quiz-extra="${q.id}" value="${esc(answers[`${q.id}_more`] || "")}">`;
+  const last = i === QUIZ.length - 1;
+  return `
+    <button class="small" data-action="go" data-view="food">← Quitter</button>
+    <div class="eyebrow" style="margin-top:14px">Question ${i + 1} sur ${QUIZ.length}</div>
+    <div class="bar"><span style="width:${Math.round(((i + 1) / QUIZ.length) * 100)}%"></span></div>
+    <h1 class="lead">${esc(q.q)}</h1>
+    <div class="card">${body}</div>
+    <div class="row">
+      ${i > 0 ? `<button data-action="quiz-prev">Précédent</button>` : ""}
+      <button class="primary" data-action="quiz-next">${last ? "Terminer" : "Suivant"}</button>
+    </div>
+    <p class="muted" style="text-align:center">Tu peux passer une question : « Suivant » sans rien répondre.</p>`;
+}
+
+// ---------- meal photos: uploaded to the data repo, analysed by the evening coach run ----------
+
+const PHOTO_KEY = "nogro.photos"; // { entryId: { thumb, full? } } ; kept apart from synced state and from backups
+let photoStore = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(PHOTO_KEY) || "{}");
+  } catch {
+    return {};
+  }
+})();
+
+function savePhotoStore() {
+  try {
+    localStorage.setItem(PHOTO_KEY, JSON.stringify(photoStore));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function photoVariants(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const make = (max, q) => {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k);
+    c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", q);
+  };
+  const out = { full: make(1280, 0.8), thumb: make(200, 0.7) };
+  bmp.close?.();
+  return out;
+}
+
+async function addMealPhoto(input) {
+  const file = input.files[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const { full, thumb } = await photoVariants(file);
+    const note = (prompt("Précision pour le coach (optionnel) : portion, sauce, boisson…", "") || "").trim();
+    const now = new Date();
+    const id = `f${now.getTime().toString(36)}`;
+    const date = localDay(now);
+    photoStore[id] = { thumb, full };
+    if (!savePhotoStore()) throw new Error("stockage local plein");
+    state.mealLog.push({
+      id,
+      date,
+      time: now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+      createdAt: now.toISOString(),
+      note,
+      photo: `photos/${date}/${id}.jpg`,
+      uploaded: false,
+    });
+    save();
+    render();
+    scheduleSync(0);
+  } catch (err) {
+    alert(`Photo impossible : ${err.message}`);
+  }
+}
+
+const sumLog = (list, k) => Math.round(list.reduce((t, e) => t + (Number(e.est?.[k]) || 0), 0));
+
+function logRow(e) {
+  const thumb = photoStore[e.id]?.thumb;
+  const est = e.est;
+  const facts = est
+    ? [
+        est.kcal !== undefined && `~${est.kcal} kcal`,
+        est.protein !== undefined && `${est.protein} g prot.`,
+        est.carbs !== undefined && `${est.carbs} g gluc.`,
+        est.fat !== undefined && `${est.fat} g lip.`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : e.uploaded
+      ? "Envoyée, analyse ce soir vers 21 h"
+      : syncEnabled()
+        ? "Envoi en cours…"
+        : "Synchro GitHub requise pour l'envoi";
+  return `
+    <div class="logrow">
+      <div class="thumb">${thumb ? `<img src="${thumb}" alt="">` : "🍽"}</div>
+      <div class="grow">
+        <strong>${esc(est?.name || e.note || "Repas")}</strong> <span class="muted">${esc(e.time)}</span>
+        <div class="muted">${esc(facts)}</div>
+        ${est?.comment ? `<div class="note">${esc(est.comment)}</div>` : ""}
+        ${est && e.note ? `<div class="muted">Ta précision : ${esc(e.note)}</div>` : ""}
+      </div>
+      <button class="small danger" data-action="log-del" data-id="${e.id}" aria-label="Supprimer">✕</button>
+    </div>`;
+}
+
+function viewMealLog() {
+  const today = localDay(new Date());
+  const days = [...new Set([today, ...state.mealLog.map((e) => e.date)])].sort().reverse().slice(0, 3);
+  const dayBlock = (d) => {
+    const list = state.mealLog.filter((e) => e.date === d);
+    const done = list.filter((e) => e.est);
+    const totals = done.length
+      ? `<p class="muted">${sumLog(done, "kcal")} kcal · ${sumLog(done, "protein")} g prot. · ${sumLog(done, "carbs")} g gluc. · ${sumLog(done, "fat")} g lip.${done.length < list.length ? ` (${list.length - done.length} en attente)` : ""}</p>`
+      : "";
+    const label = d === today ? "Aujourd'hui" : fmtDate(d);
+    return `<div class="eyebrow" style="margin:14px 0 6px">${label}</div>${totals}
+      ${state.dayNotes[d] ? `<p class="note">${esc(state.dayNotes[d])}</p>` : ""}
+      ${list.length ? list.map(logRow).join("") : `<p class="muted">Rien pour l'instant.</p>`}`;
+  };
+  return `
+    <div class="card hero">
+      <h2>Journal des repas</h2>
+      <p class="muted">Photographie ce que tu manges. Le coach estime les macros chaque soir vers 21 h.</p>
+      <label class="btn primary block" for="meal-photo">📷 Photographier un repas</label>
+      <input id="meal-photo" type="file" accept="image/*" hidden data-action="meal-photo">
+      ${days.map(dayBlock).join("")}
+    </div>`;
+}
+
 const NAV = [
   ["home", "Accueil", '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
   ["history", "Historique", '<path d="M4 5h16M4 12h16M4 19h10"/>'],
@@ -1473,7 +1723,7 @@ const NAV = [
 ];
 
 function navBar() {
-  const section = { session: "history", report: "history", workout: "home", finish: "home", import: "home", importCheck: "home", foodPrompt: "food" }[view] || view;
+  const section = { session: "history", report: "history", workout: "home", finish: "home", import: "home", importCheck: "home", foodPrompt: "food", foodQuiz: "food" }[view] || view;
   return `<nav class="tabs">${NAV.map(
     ([v, label, icon]) => `<button class="${section === v ? "on" : ""}" data-action="go" data-view="${v}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>${label}</button>`
@@ -1919,6 +2169,7 @@ function render() {
     exercise: () => viewExercise(viewArg),
     food: viewFood,
     foodPrompt: viewFoodPrompt,
+    foodQuiz: viewFoodQuiz,
   };
   $("#app").innerHTML = (views[view] || viewHome)() + navBar();
 }
@@ -2049,6 +2300,33 @@ document.addEventListener("click", async (ev) => {
       t.textContent = ok ? "Copié ✓" : "Échec : sélectionne le texte à la main";
       return;
     }
+    case "quiz-start":
+      return go("foodQuiz", { i: 0 });
+    case "quiz-pick": {
+      const q = QUIZ[viewArg.i];
+      const ans = state.foodProfile.answers;
+      if (q.type === "multi") {
+        const cur = ans[q.id] || [];
+        ans[q.id] = cur.includes(t.dataset.o) ? cur.filter((x) => x !== t.dataset.o) : [...cur, t.dataset.o];
+      } else {
+        ans[q.id] = ans[q.id] === t.dataset.o ? "" : t.dataset.o;
+      }
+      save();
+      return render();
+    }
+    case "quiz-prev":
+      return go("foodQuiz", { i: viewArg.i - 1 });
+    case "quiz-next":
+      return viewArg.i + 1 < QUIZ.length ? go("foodQuiz", { i: viewArg.i + 1 }) : finishQuiz();
+    case "log-del": {
+      if (!confirm("Supprimer ce repas du journal ?")) return;
+      state.mealLog = state.mealLog.filter((e) => e.id !== t.dataset.id);
+      state.deleted.push(t.dataset.id);
+      delete photoStore[t.dataset.id];
+      savePhotoStore();
+      save();
+      return render();
+    }
     case "rpe-help":
       return showRpeHelp();
     case "rpe-close":
@@ -2117,6 +2395,14 @@ document.addEventListener("input", (ev) => {
     $("#exdb-results").innerHTML = exdbResults(t.value);
     return;
   }
+  if (t.dataset.quiz) {
+    state.foodProfile.answers[t.dataset.quiz] = t.value;
+    return save();
+  }
+  if (t.dataset.quizExtra) {
+    state.foodProfile.answers[`${t.dataset.quizExtra}_more`] = t.value;
+    return save();
+  }
   const field = t.dataset.field;
   if (!field || !state.active) return;
   if (field === "name") state.active.name = t.value;
@@ -2128,6 +2414,7 @@ document.addEventListener("input", (ev) => {
 
 document.addEventListener("change", (ev) => {
   const t = ev.target;
+  if (t.dataset.action === "meal-photo") return addMealPhoto(t);
   if (t.dataset.action !== "import-backup" || !t.files[0]) return;
   const reader = new FileReader();
   reader.onload = () => {
