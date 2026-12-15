@@ -1,9 +1,9 @@
 // Bump CACHE on every deploy so phones pick up the new version.
-const CACHE = "nogro-v33";
+const CACHE = "nogro-v34";
 // Exercise DB files are pinned to a commit, so cache-first forever is safe.
 const EXDB_CACHE = "nogro-exdb";
 const EXDB_ORIGIN = "https://cdn.jsdelivr.net";
-const ASSETS = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
+const ASSETS = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "fonts/barlow-700.woff2", "fonts/barlow-800.woff2", "fonts/barlow-700i.woff2", "fonts/barlow-800i.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
