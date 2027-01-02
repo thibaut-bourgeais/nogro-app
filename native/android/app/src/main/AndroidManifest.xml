@@ -24,6 +24,19 @@
 
         </activity>
 
+        <!-- Home screen widget: shortcuts to log a meal. -->
+        <receiver
+            android:name=".MealWidget"
+            android:exported="false"
+            android:label="@string/widget_meal_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_meal_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

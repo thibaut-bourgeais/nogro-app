@@ -4,4 +4,12 @@
     <string name="title_activity_main">Nogro</string>
     <string name="package_name">app.nogro.coach</string>
     <string name="custom_url_scheme">app.nogro.coach</string>
+    <string name="widget_meal_name">Ajouter un repas</string>
+    <string name="widget_meal_description">Photo, texte ou code-barres : le repas arrive dans ton journal.</string>
+    <string name="widget_photo">PHOTO</string>
+    <string name="widget_text">TEXTE</string>
+    <string name="widget_scan">SCAN</string>
+    <string name="widget_photo_description">Photographier un repas</string>
+    <string name="widget_text_description">Décrire un repas</string>
+    <string name="widget_scan_description">Scanner un code-barres</string>
 </resources>
