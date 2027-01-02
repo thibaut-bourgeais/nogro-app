@@ -60,6 +60,12 @@ Fait :
 - Rappel du soir : notification locale quotidienne à 21 h 20 (Profil, Application, Android seulement), plugin `@capacitor/local-notifications`.
 - Code-barres : bouton « Scan » du Journal. Plugin `@capacitor-mlkit/barcode-scanning` (module Google, installé au premier scan), recherche Open Food Facts (seul le numéro est envoyé), quantité en grammes, ajout au journal avec `est` déjà rempli (le coach n'analyse que les entrées sans `est`). Saisie manuelle du numéro possible, y compris dans un navigateur.
 
+## Widget repas Android (2027-01-02, à valider sur le téléphone)
+
+- Widget d'écran d'accueil « Ajouter un repas » (`MealWidget.java`, `res/layout/widget_meal.xml`) : trois boutons, Photo, Texte, Scan. Il n'affiche aucune donnée et n'écrit rien lui-même : il ouvre l'app, et `app.js` ajoute l'entrée à `mealLog` par les fonctions du Journal.
+- Lien avec `app.js` : plugin local `QuickAdd` (`QuickAddPlugin.java`, enregistré dans `MainActivity`), événement `quickAdd` avec `action` = `photo`, `text` ou `scan`. Dans un navigateur, le plugin est absent et rien ne se passe.
+- La photo passe par la caméra du téléphone depuis le natif, car une page web ne peut pas ouvrir la caméra sans un tap dans la page. Elle attend dans le cache (`quick-meal.jpg`) : si Android ferme l'app derrière la caméra, elle est ajoutée au démarrage suivant.
+
 ## Fusion par section (2026-12-15)
 
 - Chaque section remplacée en bloc (`profile`, `coachMemory`, `plan`, `food`, `meals`, `shopping`, `foodProfile`) a sa date dans `sectionAt` (ms epoch) dans `nogro-data.json`. À la fusion, la date la plus récente gagne section par section ; un fichier ancien sans `sectionAt` compte comme une seule date pour tout (`updatedAt`). Égalité : la version locale gagne.

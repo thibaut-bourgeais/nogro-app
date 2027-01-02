@@ -1792,9 +1792,7 @@ async function photoVariants(file) {
   return out;
 }
 
-async function addMealPhoto(input) {
-  const file = input.files[0];
-  input.value = "";
+async function addMealPhoto(file) {
   if (!file) return;
   try {
     const { full, thumb } = await photoVariants(file);
@@ -3138,7 +3136,11 @@ document.addEventListener("input", (ev) => {
 
 document.addEventListener("change", (ev) => {
   const t = ev.target;
-  if (t.dataset.action === "meal-photo") return addMealPhoto(t);
+  if (t.dataset.action === "meal-photo") {
+    const file = t.files[0];
+    t.value = "";
+    return addMealPhoto(file);
+  }
   if (t.dataset.action !== "import-backup" || !t.files[0]) return;
   const reader = new FileReader();
   reader.onload = () => {
@@ -3347,3 +3349,41 @@ async function notifySchedule() {
   return true;
 }
 if (notifyOn() && notifyPlugin()) notifySchedule().catch(() => {});
+
+// ---------- Home screen widget (Android shell only): each button opens a way to log a meal ----------
+const quickAddPlugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.QuickAdd : null);
+
+async function quickPhoto(qa, path) {
+  if (!path) return; // cancelled
+  try {
+    const res = await fetch(window.Capacitor.convertFileSrc(path));
+    await addMealPhoto(await res.blob());
+  } finally {
+    qa.clearPhoto();
+  }
+}
+
+async function quickAdd(qa, action) {
+  foodTab = "journal";
+  mealTextOpen = action === "text";
+  go("food");
+  if (action === "text") {
+    $('[data-form="meal-text"] textarea')?.focus();
+    return qa.showKeyboard();
+  }
+  if (action === "scan") return barScan();
+  if (action === "photo") return quickPhoto(qa, (await qa.takePhoto({})).path);
+}
+
+async function quickAddInit() {
+  const qa = quickAddPlugin();
+  if (!qa) return;
+  const fail = (err) => alert(`Ajout rapide impossible : ${err.message}`);
+  // A photo is left over when Android closed the app behind the camera: log it before listening to the widget.
+  await qa
+    .pendingPhoto({})
+    .then((p) => quickPhoto(qa, p.path))
+    .catch(fail);
+  qa.addListener("quickAdd", ({ action }) => quickAdd(qa, action).catch(fail));
+}
+quickAddInit();
